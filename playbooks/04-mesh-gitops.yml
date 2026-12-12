@@ -1,0 +1,20 @@
+---
+# Layer 4: ArgoCD, Kargo, multi-cluster GitOps, and end-to-end verification
+- name: Layer 4 - Mesh GitOps & Verification
+  hosts: devbox
+  become: true
+  pre_tasks:
+    - name: Run shared pre-tasks
+      ansible.builtin.import_tasks: _common_pre_tasks.yml
+      tags: [always]
+  roles:
+    - role: argocd
+      tags: [argocd]
+      when: argocd_enable | default(true) | bool
+
+    - role: kargo
+      tags: [kargo]
+      when: kargo_enable | default(true) | bool
+
+    - role: verify
+      tags: [verify]

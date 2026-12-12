@@ -180,7 +180,7 @@ gitlab_domain: "gitlab.ratlab.dev"
 gitlab_http_port: "{{ ratlab_ports.gitlab_http }}"
 gitlab_ssh_port: "{{ ratlab_ports.gitlab_ssh }}"
 gitlab_data_dir: "/var/lib/gitlab"
-gitlab_admin_user: "root"
+gitlab_admin_user: "gitlab_admin"
 gitlab_admin_password: "admin"
 
 # ==============================================================================

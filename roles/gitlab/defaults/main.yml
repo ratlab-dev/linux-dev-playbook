@@ -8,7 +8,7 @@ gitlab_http_port: 8089
 gitlab_ssh_port: 2223
 gitlab_data_dir: "/var/lib/gitlab"
 gitlab_compose_dir: "/opt/gitlab"
-gitlab_admin_user: "root"
+gitlab_admin_user: "gitlab_admin"
 gitlab_admin_password: "admin"
 gitlab_group: "ratlab-dev"
 gitlab_container_name: "gitlab-ce"

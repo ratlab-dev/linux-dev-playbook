@@ -1,0 +1,186 @@
+---
+# Tasks for configuring the default admin/admin user, creating the {{ gitlab_group }}
+# group, and seeding all Gitea repositories into GitLab under:
+#   https://{{ gitlab_domain }}/{{ gitlab_group }}/<repo>.git
+
+- name: Wait for GitLab CE to respond on /users/sign_in
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_domain }}/users/sign_in"
+    method: GET
+    validate_certs: false
+    status_code: [200, 302]
+  register: gitlab_ready_check
+  until: gitlab_ready_check.status in [200, 302]
+  retries: 24
+  delay: 5
+  changed_when: false
+
+- name: Ensure GitLab admin user (admin/admin) and seed PAT exist
+  ansible.builtin.shell: |
+    docker exec {{ gitlab_container_name }} gitlab-rails runner "
+      u = User.find_by(username: '{{ gitlab_admin_user }}') || User.find_by(username: 'root') || User.where(admin: true).first
+      unless u
+        org = Organizations::Organization.first || Organizations::Organization.create!(name: 'Default', path: 'default')
+        u = User.new(
+          name: 'Administrator',
+          username: '{{ gitlab_admin_user }}',
+          email: 'admin@{{ internal_domain | default('ratlab.dev') }}',
+          admin: true,
+          state: 'active'
+        )
+        u.assign_personal_namespace(org) if u.respond_to?(:assign_personal_namespace)
+      end
+      u.username = '{{ gitlab_admin_user }}'
+      u.name = 'Administrator'
+      u.email = 'admin@{{ internal_domain | default('ratlab.dev') }}'
+      u.admin = true
+      u.state = 'active'
+      u.password = '{{ gitlab_admin_password }}'
+      u.password_confirmation = '{{ gitlab_admin_password }}'
+      u.password_automatically_set = false
+      u.skip_confirmation! if u.respond_to?(:skip_confirmation!)
+      u.save!(validate: false)
+      # GitLab reserves /admin for its Admin Area; keep personal namespace non-reserved
+      ns = u.namespace
+      if ns && ns.path == 'admin'
+        ns.path = 'ratlab-admin'
+        ns.name = 'ratlab-admin'
+        ns.save!(validate: false)
+      end
+      t = u.personal_access_tokens.find_by(name: 'ansible-seed')
+      t.destroy if t
+      token = u.personal_access_tokens.create!(
+        name: 'ansible-seed',
+        scopes: ['api', 'write_repository', 'read_repository'],
+        expires_at: 365.days.from_now
+      )
+      puts 'SEED_TOKEN:' + token.token
+    " | grep '^SEED_TOKEN:' | sed 's/^SEED_TOKEN://'
+  args:
+    executable: /bin/bash
+  register: gitlab_seed_pat_raw
+  no_log: true
+  changed_when: false
+
+- name: Verify GitLab seed PAT was created
+  ansible.builtin.assert:
+    that:
+      - (gitlab_seed_pat_raw.stdout | trim | length) > 0
+    fail_msg: "Failed to create GitLab seed PAT for {{ gitlab_admin_user }}."
+
+- name: Set GitLab seed PAT fact
+  ansible.builtin.set_fact:
+    gitlab_seed_pat: "{{ gitlab_seed_pat_raw.stdout | trim }}"
+  no_log: true
+
+- name: Ensure GitLab group {{ gitlab_group }} exists and get its ID
+  ansible.builtin.shell: |
+    set -euo pipefail
+    GROUP_ID=$(curl -fsSk -H "PRIVATE-TOKEN: {{ gitlab_seed_pat }}" \
+      "https://{{ gitlab_domain }}/api/v4/groups/{{ gitlab_group }}" 2>/dev/null | jq -r '.id // empty' || true)
+    if [ -z "$GROUP_ID" ]; then
+      GROUP_ID=$(curl -fsSk -X POST \
+        -H "PRIVATE-TOKEN: {{ gitlab_seed_pat }}" \
+        -H "Content-Type: application/json" \
+        -d '{"name":"{{ gitlab_group }}","path":"{{ gitlab_group }}","visibility":"public"}' \
+        "https://{{ gitlab_domain }}/api/v4/groups" | jq -r '.id')
+    fi
+    echo "$GROUP_ID"
+  args:
+    executable: /bin/bash
+  register: gitlab_group_id_raw
+  changed_when: false
+
+- name: Set GitLab group ID fact
+  ansible.builtin.set_fact:
+    gitlab_group_id: "{{ gitlab_group_id_raw.stdout | trim }}"
+
+- name: Ensure all Gitea repositories exist in GitLab under {{ gitlab_group }}/<repo>
+  ansible.builtin.shell: |
+    set -euo pipefail
+    REPO="{{ item }}"
+    ENCODED="{{ gitlab_group }}%2F${REPO}"
+    CODE=$(curl -sk -o /dev/null -w "%{http_code}" \
+      -H "PRIVATE-TOKEN: {{ gitlab_seed_pat }}" \
+      "https://{{ gitlab_domain }}/api/v4/projects/${ENCODED}")
+    if [ "$CODE" = "404" ]; then
+      curl -fsSk -X POST \
+        -H "PRIVATE-TOKEN: {{ gitlab_seed_pat }}" \
+        -H "Content-Type: application/json" \
+        -d "{\"name\":\"${REPO}\",\"path\":\"${REPO}\",\"namespace_id\":{{ gitlab_group_id }},\"visibility\":\"public\",\"default_branch\":\"main\",\"initialize_with_readme\":false}" \
+        "https://{{ gitlab_domain }}/api/v4/projects" >/dev/null
+      echo "CREATED:${REPO}"
+    else
+      echo "EXISTS:${REPO}"
+    fi
+  args:
+    executable: /bin/bash
+  loop: "{{ gitlab_seed_repos }}"
+  register: gitlab_project_ensure
+  changed_when: "'CREATED:' in gitlab_project_ensure.stdout"
+
+- name: Ensure /tmp/gitlab_seed staging directories exist
+  ansible.builtin.file:
+    path: "/tmp/gitlab_seed/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop: "{{ gitlab_seed_repos }}"
+
+- name: Sync local repo contents to /tmp/gitlab_seed staging directories
+  ansible.posix.synchronize:
+    src: "{{ playbook_dir }}/../files/gitea_repos/{{ item }}/"
+    dest: "/tmp/gitlab_seed/{{ item }}/"
+    delete: true
+    owner: false
+    group: false
+    rsync_opts:
+      - "--exclude=.git"
+  loop:
+    - commit-echoer
+    - jenkins-shared-library
+    - app-helm-charts
+    - kargo-config
+
+- name: Sync /tmp/gitops-init to /tmp/gitlab_seed/gitops
+  ansible.builtin.shell: |
+    set -euo pipefail
+    mkdir -p /tmp/gitlab_seed/gitops
+    if [ -d /tmp/gitops-init ]; then
+      rsync -a --delete --exclude='.git' /tmp/gitops-init/ /tmp/gitlab_seed/gitops/
+    fi
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Push all seeded repositories to GitLab under {{ gitlab_group }}/<repo>
+  ansible.builtin.shell: |
+    set -euo pipefail
+    REPO="{{ item }}"
+    DIR="/tmp/gitlab_seed/${REPO}"
+    if [ ! -d "$DIR" ]; then
+      echo "SKIP_MISSING:${REPO}"
+      exit 0
+    fi
+    cd "$DIR"
+    git config --global --add safe.directory "$DIR" || true
+    if [ ! -d .git ]; then
+      git init -b main
+    fi
+    git config user.name "Ratlab Administrator"
+    git config user.email "admin@{{ internal_domain | default('ratlab.dev') }}"
+    git config http.sslVerify false
+    git add -A
+    if ! git diff-index --quiet HEAD -- 2>/dev/null; then
+      git commit -m "Sync ${REPO} to GitLab [Ansible Automation]"
+    fi
+    git remote remove gitlab 2>/dev/null || true
+    git remote add gitlab "https://oauth2:{{ gitlab_seed_pat }}@{{ gitlab_domain }}/{{ gitlab_group }}/${REPO}.git"
+    git push -f -u gitlab main
+  args:
+    executable: /bin/bash
+  loop: "{{ gitlab_seed_repos }}"
+  no_log: true
+  register: gitlab_push_result
+  changed_when: true

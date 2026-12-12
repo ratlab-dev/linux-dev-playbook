@@ -9,7 +9,7 @@ services:
       GITLAB_OMNIBUS_CONFIG: |
         external_url 'https://{{ gitlab_domain }}'
         gitlab_rails['gitlab_shell_ssh_port'] = {{ gitlab_ssh_port }}
-        gitlab_rails['initial_root_password'] = '{{ gitlab_root_password }}'
+        gitlab_rails['initial_root_password'] = '{{ gitlab_admin_password }}'
         gitlab_rails['time_zone'] = 'UTC'
 
         # Reverse proxy behind host Nginx (TLS terminated on host :443)

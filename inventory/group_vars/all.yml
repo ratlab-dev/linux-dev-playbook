@@ -180,7 +180,8 @@ gitlab_domain: "gitlab.ratlab.dev"
 gitlab_http_port: "{{ ratlab_ports.gitlab_http }}"
 gitlab_ssh_port: "{{ ratlab_ports.gitlab_ssh }}"
 gitlab_data_dir: "/var/lib/gitlab"
-gitlab_root_password: "RatlabAdminPassword123!"
+gitlab_admin_user: "root"
+gitlab_admin_password: "admin"
 
 # ==============================================================================
 # Harbor Container Registry Configuration

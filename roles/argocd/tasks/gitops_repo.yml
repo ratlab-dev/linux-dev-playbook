@@ -9,13 +9,13 @@
     group: root
     mode: '0755'
 
-- name: Copy local GitOps manifests to /tmp/gitops-init on target
-  ansible.builtin.copy:
+- name: Sync local GitOps manifests to /tmp/gitops-init on target
+  ansible.posix.synchronize:
     src: "{{ playbook_dir }}/../gitops/"
     dest: /tmp/gitops-init/
-    owner: root
-    group: root
-    mode: '0644'
+    delete: true
+    rsync_opts:
+      - "--exclude=.git"
 
 - name: Adjust GitOps manifests for target environment
   ansible.builtin.shell: |

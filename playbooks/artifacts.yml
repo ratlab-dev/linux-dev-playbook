@@ -1,0 +1,19 @@
+---
+# Fast-path playbook: publish Helm charts and mirror container images to Harbor
+# without re-running Harbor DB, container, TLS, UFW, or OIDC tasks.
+#
+# Usage:
+#   ansible-playbook playbooks/artifacts.yml
+#   ansible-playbook playbooks/artifacts.yml --tags istio
+#   ansible-playbook playbooks/artifacts.yml --tags harbor_charts
+- name: Publish Harbor OCI charts and images
+  hosts: devbox
+  become: true
+  gather_facts: false
+  vars_files:
+    - ../inventory/group_vars/all.yml
+    - ../roles/harbor/defaults/main.yml
+  tasks:
+    - name: Sync Harbor OCI artifacts
+      ansible.builtin.import_tasks: ../roles/harbor/tasks/artifacts.yml
+      tags: [harbor_artifacts]

@@ -1,0 +1,14 @@
+profile: ambient
+pilot:
+  env:
+    ENABLE_CA_SERVER: "false"
+    AMBIENT_ENABLE_MULTI_NETWORK: "true"
+    PILOT_ENABLE_AMBIENT: "true"
+    EXTERNAL_CA: "ISTIOD_RA_KUBERNETES_API"
+meshConfig:
+  accessLogFile: /dev/stdout
+global:
+  meshID: mesh1
+  variant: ""
+  configValidation: false
+  caAddress: "cert-manager-istio-csr.istio-system.svc:443"

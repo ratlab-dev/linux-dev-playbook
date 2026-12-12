@@ -33,7 +33,7 @@ unclassified:
           modernSCM:
             scm:
               git:
-                remote: "https://git.{{ internal_domain | default('ratlab.dev') }}:{{ gitea_http_port | default(3000) }}/admin/jenkins-shared-library.git"
+                remote: "https://git.{{ internal_domain | default('ratlab.dev') }}/admin/jenkins-shared-library.git"
                 traits:
                   - "gitBranchDiscovery"
 

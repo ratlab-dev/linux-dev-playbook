@@ -5,6 +5,7 @@ metadata:
   labels:
     name: guestbook
     app.kubernetes.io/part-of: workloads
+    istio.io/dataplane-mode: ambient
     pod-security.kubernetes.io/enforce: baseline
     pod-security.kubernetes.io/audit: baseline
     pod-security.kubernetes.io/warn: baseline

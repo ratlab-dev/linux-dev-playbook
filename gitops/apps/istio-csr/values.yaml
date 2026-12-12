@@ -1,0 +1,17 @@
+replicaCount: 1
+app:
+  certmanager:
+    namespace: istio-system
+    issuer:
+      name: ratlab-vault-issuer
+      kind: Issuer
+      group: cert-manager.io
+  istio:
+    namespace: istio-system
+    revisions:
+      - default
+  server:
+    caTrustedNodeAccounts: "istio-system/ztunnel"
+    clusterID: "Kubernetes"
+  tls:
+    istiodCertificateEnable: false

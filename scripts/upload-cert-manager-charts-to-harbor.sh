@@ -15,7 +15,7 @@ fi
 
 CERT_MANAGER_VERSION="${1:-v1.21.3}"
 TRUST_MANAGER_VERSION="${2:-v0.26.0}"
-HARBOR_REGISTRY="${HARBOR_REGISTRY:-registry.ratlab.dev:8443}"
+HARBOR_REGISTRY="${HARBOR_REGISTRY:-registry.ratlab.dev}"
 HARBOR_PROJECT="${HARBOR_PROJECT:-library}"
 HARBOR_USER="${HARBOR_USER:-admin}"
 HARBOR_PASS="${HARBOR_PASS:-admin}"
@@ -34,8 +34,9 @@ echo "${HARBOR_PASS}" | "${HELM_BIN}" registry login "${HARBOR_REGISTRY}" \
   --password-stdin \
   --insecure
 
-echo "=== [3/3] Uploading charts to Harbor OCI (oci://${HARBOR_REGISTRY}/${HARBOR_PROJECT}) ==="
+echo "=== [3/3] Uploading charts to Harbor OCI (oci://${HARBOR_REGISTRY}/${HARBOR_PROJECT}/helm-charts) ==="
+CHART_TARGET="oci://${HARBOR_REGISTRY}/${HARBOR_PROJECT}/helm-charts"
 for pkg in *.tgz; do
-  "${HELM_BIN}" push "${pkg}" "oci://${HARBOR_REGISTRY}/${HARBOR_PROJECT}" --insecure-skip-tls-verify
-  echo "[OK] Successfully pushed ${pkg}"
+  "${HELM_BIN}" push "${pkg}" "${CHART_TARGET}" --insecure-skip-tls-verify
+  echo "[OK] Successfully pushed ${pkg} to ${CHART_TARGET}"
 done

@@ -1,0 +1,17 @@
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: dc1-pool
+  namespace: metallb-system
+spec:
+  addresses:
+    - 10.10.255.1-10.10.255.250
+---
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: dc1-l2
+  namespace: metallb-system
+spec:
+  ipAddressPools:
+    - dc1-pool

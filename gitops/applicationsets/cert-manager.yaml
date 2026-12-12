@@ -7,14 +7,17 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
 spec:
   project: default
-  source:
-    repoURL: registry.ratlab.dev:8443/library
-    chart: cert-manager
-    targetRevision: v1.21.3
-    helm:
-      valuesObject:
-        crds:
-          enabled: true
+  sources:
+    - repoURL: registry.ratlab.dev/library/helm-charts
+      chart: cert-manager
+      targetRevision: v1.21.3
+      helm:
+        valueFiles:
+          - $values/apps/cert-manager/values.yaml
+          - $values/apps/cert-manager/images.yaml
+    - repoURL: https://git.ratlab.dev/admin/gitops.git
+      targetRevision: HEAD
+      ref: values
   destination:
     server: https://kubernetes.default.svc
     namespace: cert-manager

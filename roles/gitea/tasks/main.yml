@@ -52,38 +52,36 @@
     timeout: 300
   when: gitea_installed_check.rc != 0 or gitea_version not in gitea_installed_check.stdout
 
-- name: Provision wildcard TLS certificate for Gitea
+- name: Provision TLS certificate for Gitea via Ratlab Intermediate PKI
   block:
-    - name: Check if central wildcard certificate exists
+    - name: Check if Gitea TLS certificate exists
       ansible.builtin.stat:
-        path: /etc/ssl/certs/ratlab_wildcard.crt
-      register: central_wildcard_stat_gitea
+        path: "{{ gitea_tls_dir }}/git.crt"
+      register: gitea_cert_stat
 
-    - name: Issue wildcard TLS certificate via OpenBao Intermediate PKI if missing
+    - name: Verify Gitea TLS certificate validity
+      ansible.builtin.command: openssl x509 -checkend 2592000 -noout -in {{ gitea_tls_dir }}/git.crt
+      register: gitea_cert_checkend
+      when: gitea_cert_stat.stat.exists
+      changed_when: false
+      failed_when: false
+
+    - name: Check Gitea TLS certificate issuer
+      ansible.builtin.command: openssl x509 -noout -issuer -in {{ gitea_tls_dir }}/git.crt
+      register: gitea_cert_issuer
+      when: gitea_cert_stat.stat.exists
+      changed_when: false
+      failed_when: false
+
+    - name: Issue Gitea TLS certificate via OpenBao Intermediate PKI
       ansible.builtin.command: >-
-        /usr/local/bin/issue-service-cert "*.{{ internal_domain | default('ratlab.dev') }}" {{ gitea_tls_dir }}/git.crt {{ gitea_tls_dir }}/git.key
-      when: not central_wildcard_stat_gitea.stat.exists
+        /usr/local/bin/issue-service-cert "{{ gitea_domain | default('git.' ~ internal_domain) }}" {{ gitea_tls_dir }}/git.crt {{ gitea_tls_dir }}/git.key
+      when: >-
+        not gitea_cert_stat.stat.exists or
+        (gitea_cert_checkend is defined and gitea_cert_checkend.rc != 0) or
+        (gitea_cert_issuer is defined and 'Ratlab Dev Intermediate CA' not in gitea_cert_issuer.stdout)
       changed_when: true
-
-    - name: Deploy central wildcard certificate to Gitea TLS directory
-      ansible.builtin.copy:
-        src: /etc/ssl/certs/ratlab_wildcard.crt
-        dest: "{{ gitea_tls_dir }}/git.crt"
-        remote_src: true
-        owner: "{{ gitea_user }}"
-        group: "{{ gitea_group }}"
-        mode: '0640'
-      when: central_wildcard_stat_gitea.stat.exists
-
-    - name: Deploy central wildcard key to Gitea TLS directory
-      ansible.builtin.copy:
-        src: /etc/ssl/private/ratlab_wildcard.key
-        dest: "{{ gitea_tls_dir }}/git.key"
-        remote_src: true
-        owner: "{{ gitea_user }}"
-        group: "{{ gitea_group }}"
-        mode: '0640'
-      when: central_wildcard_stat_gitea.stat.exists
+      notify: Restart gitea
 
     - name: Secure Gitea TLS permissions
       ansible.builtin.file:

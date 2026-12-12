@@ -19,7 +19,7 @@ spec:
     spec:
       project: default
       source:
-        repoURL: https://git.ratlab.dev:3000/admin/gitops.git
+        repoURL: https://git.ratlab.dev/admin/gitops.git
         targetRevision: HEAD
         path: apps/jenkins-rbac
       destination:

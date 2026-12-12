@@ -2,5 +2,6 @@
 
 buildAppImage(
     appName: 'commit-echoer',
-    imageRepo: 'library/commit-echoer'
+    imageRepo: 'library/commit-echoer',
+    registryHost: 'registry.ratlab.dev'
 )

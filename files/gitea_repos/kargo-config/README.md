@@ -6,8 +6,8 @@ This repository houses declarative Kargo Custom Resources (`Project`, `Warehouse
 
 - **Project**: `commit-echoer`
 - **Warehouse**: Subscribes to:
-  - Container images from Harbor OCI registry: `registry.ratlab.dev:8443/library/commit-echoer` (selection strategy `NewestBuild`, filtering for commit sha tags).
-  - Helm chart packages from Harbor OCI registry: `registry.ratlab.dev:8443/library/generic-app` (semantic version constraint `^0.1.0` allowing automatic minor and patch upgrades).
+  - Container images from Harbor OCI registry: `registry.ratlab.dev/library/commit-echoer` (selection strategy `NewestBuild`, filtering for commit sha tags).
+  - Helm chart packages from Harbor OCI registry: `registry.ratlab.dev/library/generic-app` (semantic version constraint `^0.1.0` allowing automatic minor and patch upgrades).
 - **Stage**: `live` (with `autoPromotionEnabled: true`)
   - Automatically checks out the GitOps repository (`admin/gitops.git`).
   - Updates `apps/commit-echoer/images.yaml` with the new commit sha image tag.

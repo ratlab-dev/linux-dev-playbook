@@ -140,6 +140,17 @@
   environment: "{{ vault_admin_env }}"
   changed_when: true
 
+- name: Configure cert-manager Istio PKI signing role for {{ current_cluster.name }}
+  ansible.builtin.command: >-
+    {{ openbao_install_dir }}/bao write auth/{{ cluster_auth_mount }}/role/cert-manager-istio
+    bound_service_account_names="cert-manager,istio-issuer"
+    bound_service_account_namespaces="cert-manager,istio-system"
+    policies="k8s-sa-default-{{ current_cluster.name }},istio-pki-sign"
+    ttl="1h"
+  environment: "{{ vault_admin_env }}"
+  when: current_cluster.istio_network is defined
+  changed_when: true
+
 - name: Clean up temporary token files
   ansible.builtin.file:
     path: "{{ item }}"

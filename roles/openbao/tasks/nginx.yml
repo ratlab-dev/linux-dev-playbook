@@ -41,17 +41,17 @@
       changed_when: false
       failed_when: false
 
-    - name: Ensure port 80 is closed in UFW
-      ansible.builtin.command: ufw delete allow 80/tcp
+    - name: Ensure port 80 and 8443 are closed in UFW
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - "ufw delete allow 80/tcp"
+        - "ufw delete allow 8443/tcp"
       when: ufw_nginx_check.rc == 0
       changed_when: false
       failed_when: false
 
     - name: Allow HTTPS traffic in UFW
-      ansible.builtin.command: "{{ item }}"
-      loop:
-        - "ufw allow 443/tcp"
-        - "ufw allow {{ (ratlab_ports | default({})).nginx_https_alt | default(8443) }}/tcp"
+      ansible.builtin.command: "ufw allow 443/tcp"
       when: ufw_nginx_check.rc == 0
       changed_when: false
 

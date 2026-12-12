@@ -1,5 +1,5 @@
 # Managed by Ansible (roles/argocd)
-# Reverse proxy for ArgoCD UI & API
+# Reverse proxy for ArgoCD UI & API (Let's Encrypt edge, Intermediate CA backend)
 
 server {
     listen 443 ssl;
@@ -15,7 +15,11 @@ server {
     client_max_body_size 64M;
 
     location / {
-        proxy_pass http://{{ argocd_service_ip }}:80;
+        proxy_pass https://{{ argocd_service_ip }}:443;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ratlab_ca_bundle.crt;
+        proxy_ssl_name {{ argocd_domain }};
+        proxy_ssl_server_name on;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";

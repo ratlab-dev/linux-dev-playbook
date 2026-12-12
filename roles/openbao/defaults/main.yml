@@ -26,6 +26,7 @@ openbao_pki_max_ttl: "8760h"
 openbao_pki_default_ttl: "4380h"
 openbao_pki_allowed_domains:
   - "ratlab.dev"
+  - "k8s.ratlab.dev"
 openbao_pki_excluded_domains:
   - "vault.ratlab.dev"
 openbao_pki_root_ca_file: "{{ playbook_dir }}/../files/certs/ratlab-root-ca.crt"

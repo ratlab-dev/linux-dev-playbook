@@ -1,0 +1,4 @@
+defaultRevision: default
+profile: ambient
+global:
+  istioNamespace: istio-system

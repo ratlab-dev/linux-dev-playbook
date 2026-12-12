@@ -6,20 +6,11 @@ global:
 
 configs:
   params:
-    server.insecure: true
+    server.insecure: false
 
   secret:
     argocdServerAdminPassword: "{{ argocd_admin_bcrypt }}"
     argocdServerAdminPasswordMtime: "2026-10-24T00:00:00Z"
-
-  tls:
-    certificates:
-{% if ratlab_root_ca_content is defined and ratlab_root_ca_content != '' %}
-      "{{ harbor_domain | default('registry.' ~ internal_domain) }}": |
-{{ ratlab_root_ca_content | indent(8, first=True) }}
-      "git.{{ internal_domain | default('ratlab.dev') }}": |
-{{ ratlab_root_ca_content | indent(8, first=True) }}
-{% endif %}
 
   repositories:
     gitops-repo:
@@ -30,7 +21,7 @@ configs:
     harbor-oci-repo:
       type: helm
       name: harbor-oci-repo
-      url: "{{ harbor_domain | default('registry.' ~ internal_domain) }}:{{ harbor_https_port | default(8443) }}/library"
+      url: "{{ harbor_domain | default('registry.' ~ internal_domain) }}/library"
       enableOCI: "true"
       insecure: "true"
       username: "admin"

@@ -6,7 +6,7 @@ deployment:
   replicas: 1
 
 image:
-  repository: "registry.ratlab.dev:8443/library/commit-echoer"
+  repository: "registry.ratlab.dev/library/docker-images/commit-echoer"
   tag: "latest"
   pullPolicy: IfNotPresent
 

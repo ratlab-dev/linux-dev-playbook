@@ -8,7 +8,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: registry.ratlab.dev:8443/library
+    repoURL: registry.ratlab.dev/library/helm-charts
     chart: kargo
     targetRevision: 1.12.5
     helm:
@@ -22,8 +22,10 @@ spec:
           service:
             type: LoadBalancer
           tls:
-            enabled: false
-            terminatedUpstream: true
+            enabled: true
+            selfSignedCert: false
+            secretName: kargo-api-cert
+            terminatedUpstream: false
         controller:
           logLevel: DEBUG
           volumes:

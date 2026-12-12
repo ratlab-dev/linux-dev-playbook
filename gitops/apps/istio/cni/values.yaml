@@ -1,0 +1,7 @@
+profile: ambient
+cniBinDir: /opt/cni/bin
+cniConfDir: /etc/cni/net.d
+cni:
+  variant: ""
+global:
+  variant: ""

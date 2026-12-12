@@ -14,7 +14,7 @@ if ! command -v "${HELM_BIN}" >/dev/null 2>&1 && [ ! -x "${HELM_BIN}" ]; then
 fi
 
 CHART_VERSION="${1:-}"
-HARBOR_REGISTRY="${HARBOR_REGISTRY:-registry.ratlab.dev:8443}"
+HARBOR_REGISTRY="${HARBOR_REGISTRY:-registry.ratlab.dev}"
 HARBOR_PROJECT="${HARBOR_PROJECT:-library}"
 HARBOR_USER="${HARBOR_USER:-admin}"
 HARBOR_PASS="${HARBOR_PASS:-admin}"
@@ -61,7 +61,7 @@ for i in $(seq 1 $MAX_RETRIES); do
 done
 
 echo "=== [4/4] Uploading chart to oci://${HARBOR_REGISTRY}/${HARBOR_PROJECT} ==="
-if "${HELM_BIN}" push "${CHART_PACKAGE}" "oci://${HARBOR_REGISTRY}/${HARBOR_PROJECT}"; then
+if "${HELM_BIN}" push "${CHART_PACKAGE}" "oci://${HARBOR_REGISTRY}/${HARBOR_PROJECT}/helm-charts"; then
   echo ""
   echo "Successfully published argo-cd:${ACTUAL_VERSION} to oci://${HARBOR_REGISTRY}/${HARBOR_PROJECT}/argo-cd"
 else

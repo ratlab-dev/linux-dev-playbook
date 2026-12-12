@@ -1,0 +1,44 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: istio-ambient
+  namespace: istio-ambient
+spec:
+  freightCreationPolicy: Automatic
+  interval: 1m
+  subscriptions:
+    - image:
+        repoURL: registry.ratlab.dev/library/docker-images/pilot
+        imageSelectionStrategy: SemVer
+        semverConstraint: "^1.29.0"
+        insecureSkipTLSVerify: true
+    - image:
+        repoURL: registry.ratlab.dev/library/docker-images/install-cni
+        imageSelectionStrategy: SemVer
+        semverConstraint: "^1.29.0"
+        insecureSkipTLSVerify: true
+    - image:
+        repoURL: registry.ratlab.dev/library/docker-images/ztunnel
+        imageSelectionStrategy: SemVer
+        semverConstraint: "^1.29.0"
+        insecureSkipTLSVerify: true
+    - image:
+        repoURL: registry.ratlab.dev/library/docker-images/cert-manager-istio-csr
+        imageSelectionStrategy: SemVer
+        semverConstraint: "^0.19.0"
+        insecureSkipTLSVerify: true
+    - chart:
+        repoURL: oci://registry.ratlab.dev/library/helm-charts/istiod
+        semverConstraint: "^1.29.0"
+        insecureSkipTLSVerify: true
+    - chart:
+        repoURL: oci://registry.ratlab.dev/library/helm-charts/cni
+        semverConstraint: "^1.29.0"
+        insecureSkipTLSVerify: true
+    - chart:
+        repoURL: oci://registry.ratlab.dev/library/helm-charts/ztunnel
+        semverConstraint: "^1.29.0"
+        insecureSkipTLSVerify: true
+    - chart:
+        repoURL: oci://registry.ratlab.dev/library/helm-charts/cert-manager-istio-csr
+        insecureSkipTLSVerify: true

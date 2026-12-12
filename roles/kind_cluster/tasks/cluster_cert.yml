@@ -1,0 +1,40 @@
+---
+# TLS certificate issuance and CA secret setup for a single Kind cluster
+
+- name: Issue TLS certificate for {{ current_cluster.name }} via OpenBao PKI
+  block:
+    - name: Check if cluster TLS certificate already exists
+      ansible.builtin.stat:
+        path: "{{ cluster_cert_path }}"
+      register: cluster_cert_stat
+
+    - name: Issue certificate from OpenBao Intermediate CA
+      ansible.builtin.command: >-
+        {{ openbao_install_dir }}/bao write -format=json {{ openbao_pki_mount }}/issue/{{ openbao_pki_role }}
+        common_name="{{ current_cluster.domain }}"
+        {% if current_cluster.alt_domain is defined and current_cluster.alt_domain.endswith('ratlab.dev') %}alt_names="{{ current_cluster.alt_domain }}"{% endif %}
+      environment:
+        VAULT_ADDR: "http://127.0.0.1:{{ openbao_port }}"
+        VAULT_TOKEN: "{{ openbao_init_data.root_token }}"
+      register: issued_cluster_cert_raw
+      when: not cluster_cert_stat.stat.exists
+
+    - name: Save cluster certificate
+      ansible.builtin.copy:
+        content: "{{ (issued_cluster_cert_raw.stdout | from_json).data.certificate }}\n{{ (issued_cluster_cert_raw.stdout | from_json).data.issuing_ca }}"
+        dest: "{{ cluster_cert_path }}"
+        owner: root
+        group: root
+        mode: '0644'
+      when: not cluster_cert_stat.stat.exists
+
+    - name: Save cluster private key
+      ansible.builtin.copy:
+        content: "{{ (issued_cluster_cert_raw.stdout | from_json).data.private_key }}"
+        dest: "{{ cluster_key_path }}"
+        owner: root
+        group: root
+        mode: '0600'
+      when: not cluster_cert_stat.stat.exists
+
+

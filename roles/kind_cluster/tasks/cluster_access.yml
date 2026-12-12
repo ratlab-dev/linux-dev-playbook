@@ -1,0 +1,77 @@
+---
+# cluster-admin ServiceAccount token and Jenkins Kubernetes cloud access
+
+- name: Create cluster-admin ServiceAccount and generate long-lived token
+  block:
+    - name: Create cluster-admin-sa ServiceAccount
+      ansible.builtin.shell: |
+        {{ kind_install_dir }}/kubectl --kubeconfig {{ cluster_kubeconfig }} create sa cluster-admin-sa -n kube-system --dry-run=client -o yaml | \
+        {{ kind_install_dir }}/kubectl --kubeconfig {{ cluster_kubeconfig }} apply -f -
+
+        {{ kind_install_dir }}/kubectl --kubeconfig {{ cluster_kubeconfig }} create clusterrolebinding cluster-admin-sa-binding \
+          --clusterrole=cluster-admin \
+          --serviceaccount=kube-system:cluster-admin-sa \
+          --dry-run=client -o yaml | \
+        {{ kind_install_dir }}/kubectl --kubeconfig {{ cluster_kubeconfig }} apply -f -
+      changed_when: false
+
+    - name: Generate long-lived admin token for {{ current_cluster.name }}
+      ansible.builtin.command: >-
+        {{ kind_install_dir }}/kubectl --kubeconfig {{ cluster_kubeconfig }}
+        create token cluster-admin-sa -n kube-system --duration=87600h
+      register: generated_cluster_admin_token
+      changed_when: false
+
+    - name: Save admin token to /root/.kube/{{ current_cluster.name }}-admin.token
+      ansible.builtin.copy:
+        content: "{{ generated_cluster_admin_token.stdout | trim }}"
+        dest: "/root/.kube/{{ current_cluster.name }}-admin.token"
+        owner: root
+        group: root
+        mode: '0600'
+
+- name: Configure Jenkins devbox user access to {{ current_cluster.name }}
+  block:
+    - name: Ensure Jenkins devbox user has kubeconfig directory
+      ansible.builtin.file:
+        path: /var/lib/jenkins/.kube
+        state: directory
+        owner: "{{ jenkins_user | default('jenkins') }}"
+        group: "{{ jenkins_group | default('jenkins') }}"
+        mode: '0750'
+
+    - name: Copy cluster kubeconfig for Jenkins service user
+      ansible.builtin.copy:
+        src: "{{ cluster_kubeconfig }}"
+        dest: /var/lib/jenkins/.kube/config
+        remote_src: true
+        owner: "{{ jenkins_user | default('jenkins') }}"
+        group: "{{ jenkins_group | default('jenkins') }}"
+        mode: '0600'
+
+    - name: Deploy Kubernetes cloud JCasC configuration for Jenkins (connecting via Nginx endpoint)
+      ansible.builtin.template:
+        src: jenkins-k8s-cloud.yaml.j2
+        dest: /var/lib/jenkins/casc_configs/10-k8s-cloud.yaml
+        owner: "{{ jenkins_user | default('jenkins') }}"
+        group: "{{ jenkins_group | default('jenkins') }}"
+        mode: '0640'
+
+    - name: Download jenkins-cli.jar if missing
+      ansible.builtin.get_url:
+        url: "http://127.0.0.1:{{ jenkins_http_port | default(8088) }}/jnlpJars/jenkins-cli.jar"
+        dest: /usr/local/bin/jenkins-cli.jar
+        mode: '0755'
+      failed_when: false
+
+    - name: Reload Jenkins JCasC configuration with active Kubernetes cluster through Nginx
+      ansible.builtin.command: >-
+        java -jar /usr/local/bin/jenkins-cli.jar -s https://{{ jenkins_domain | default('jenkins.' ~ internal_domain) }}/
+        -noCertificateCheck -auth {{ jenkins_admin_user | default('admin') }}:{{ jenkins_admin_password | default('admin') }}
+        reload-jcasc-configuration
+      failed_when: false
+      changed_when: true
+  when:
+    - jenkins_enable | default(true) | bool
+    - current_cluster.is_management_cluster | default(false) | bool
+

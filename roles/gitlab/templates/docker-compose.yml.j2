@@ -1,0 +1,44 @@
+services:
+  gitlab:
+    image: gitlab/gitlab-ce:{{ gitlab_version }}
+    container_name: {{ gitlab_container_name }}
+    hostname: {{ gitlab_domain }}
+    restart: unless-stopped
+    shm_size: "256m"
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'https://{{ gitlab_domain }}'
+        gitlab_rails['gitlab_shell_ssh_port'] = {{ gitlab_ssh_port }}
+        gitlab_rails['initial_root_password'] = '{{ gitlab_root_password }}'
+        gitlab_rails['time_zone'] = 'UTC'
+
+        # Reverse proxy behind host Nginx (TLS terminated on host :443)
+        nginx['enable'] = true
+        nginx['listen_port'] = {{ gitlab_http_port }}
+        nginx['listen_https'] = false
+        nginx['proxy_set_headers'] = {
+          "X-Forwarded-Proto" => "https",
+          "X-Forwarded-Ssl" => "on",
+          "Host" => "$http_host",
+          "X-Real-IP" => "$remote_addr",
+          "X-Forwarded-For" => "$proxy_add_x_forwarded_for"
+        }
+
+        # Tuned memory footprint for single devbox alongside Kind clusters
+        puma['worker_processes'] = 2
+        puma['min_threads'] = 1
+        puma['max_threads'] = 4
+        sidekiq['max_concurrency'] = 5
+        postgresql['shared_buffers'] = "256MB"
+        postgresql['max_worker_processes'] = 4
+        prometheus_monitoring['enable'] = false
+        gitlab_rails['env'] = {
+          'MALLOC_CONF' => 'dirty_decay_ms:1000,muzzy_decay_ms:1000'
+        }
+    ports:
+      - "127.0.0.1:{{ gitlab_http_port }}:{{ gitlab_http_port }}"
+      - "{{ gitlab_ssh_port }}:22"
+    volumes:
+      - "{{ gitlab_data_dir }}/config:/etc/gitlab"
+      - "{{ gitlab_data_dir }}/logs:/var/log/gitlab"
+      - "{{ gitlab_data_dir }}/data:/var/opt/gitlab"

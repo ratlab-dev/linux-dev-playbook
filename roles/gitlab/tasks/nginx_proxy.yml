@@ -1,0 +1,62 @@
+---
+# Tasks for exposing GitLab CE through Nginx reverse proxy, dnsmasq, and /etc/hosts
+
+- name: Ensure Nginx websocket connection upgrade map exists
+  ansible.builtin.copy:
+    dest: /etc/nginx/conf.d/websocket-map.conf
+    content: |
+      map $http_upgrade $connection_upgrade {
+          default upgrade;
+          ''      close;
+      }
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload nginx
+
+- name: Deploy Nginx reverse proxy configuration for GitLab
+  ansible.builtin.template:
+    src: gitlab.nginx.conf.j2
+    dest: /etc/nginx/sites-available/gitlab.conf
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload nginx
+
+- name: Enable GitLab site in Nginx
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/gitlab.conf
+    dest: /etc/nginx/sites-enabled/gitlab.conf
+    state: link
+  notify: Reload nginx
+
+- name: Ensure dynamic dnsmasq hosts directory exists
+  ansible.builtin.file:
+    path: /etc/dnsmasq.hosts.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Register GitLab hostname in dynamic dnsmasq hosts
+  ansible.builtin.copy:
+    dest: /etc/dnsmasq.hosts.d/gitlab.hosts
+    content: |
+      {% if tailscale_node_ip is defined and tailscale_node_ip | length > 0 %}
+      {{ tailscale_node_ip }} {{ gitlab_domain }}
+      {% endif %}
+      {% if (ansible_default_ipv4 | default({})).address is defined and ansible_default_ipv4.address != (tailscale_node_ip | default('')) %}
+      {{ ansible_default_ipv4.address }} {{ gitlab_domain }}
+      {% endif %}
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Ensure GitLab domain is resolved locally in /etc/hosts
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    line: "127.0.0.1 {{ gitlab_domain }}"
+    state: present
+
+- name: Flush handlers to reload Nginx immediately
+  ansible.builtin.meta: flush_handlers

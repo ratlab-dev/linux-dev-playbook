@@ -23,3 +23,7 @@
     - role: harbor
       tags: [harbor]
       when: harbor_enable | default(true) | bool
+
+    - role: gitlab
+      tags: [gitlab]
+      when: gitlab_enable | default(true) | bool

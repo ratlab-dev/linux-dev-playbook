@@ -1,0 +1,10 @@
+---
+# Main entrypoint for role: gitlab
+
+- name: Deploy GitLab CE via Docker Compose
+  ansible.builtin.import_tasks: install.yml
+  tags: [gitlab, gitlab_install]
+
+- name: Expose GitLab CE via Nginx reverse proxy and DNS
+  ansible.builtin.import_tasks: nginx_proxy.yml
+  tags: [gitlab, gitlab_proxy]

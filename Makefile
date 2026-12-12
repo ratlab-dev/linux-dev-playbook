@@ -1,4 +1,4 @@
-.PHONY: provision host platform clusters mesh gitops-sync harbor-sync k8s-coredns k8s-vault k8s-proxy verify syntax-check
+.PHONY: provision host platform clusters mesh gitops-sync harbor-sync k8s-coredns k8s-vault k8s-proxy gitlab gitlab-proxy verify syntax-check
 
 ANSIBLE_PLAYBOOK ?= ansible-playbook
 
@@ -31,6 +31,12 @@ k8s-vault: ## Fast path: reconcile OpenBao Kubernetes auth and PKI roles only
 
 k8s-proxy: ## Fast path: reconcile Nginx reverse proxy for Kind APIs only
 	$(ANSIBLE_PLAYBOOK) playbooks/03-clusters.yml --tags kind_proxy
+
+gitlab: ## Fast path: deploy/update GitLab CE container and Nginx proxy
+	$(ANSIBLE_PLAYBOOK) playbooks/02-platform.yml --tags gitlab
+
+gitlab-proxy: ## Fast path: reconcile GitLab Nginx reverse proxy and DNS only
+	$(ANSIBLE_PLAYBOOK) playbooks/02-platform.yml --tags gitlab_proxy
 
 verify: ## Run verification role only
 	$(ANSIBLE_PLAYBOOK) playbooks/04-mesh-gitops.yml --tags verify

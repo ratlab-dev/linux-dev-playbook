@@ -1,0 +1,52 @@
+---
+# Tasks for deploying GitLab CE container via Docker Compose
+
+- name: Ensure GitLab persistent directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop:
+    - "{{ gitlab_compose_dir }}"
+    - "{{ gitlab_data_dir }}"
+    - "{{ gitlab_data_dir }}/config"
+    - "{{ gitlab_data_dir }}/config/trusted-certs"
+    - "{{ gitlab_data_dir }}/logs"
+    - "{{ gitlab_data_dir }}/data"
+
+- name: Copy Ratlab CA bundle into GitLab trusted-certs (writable for Omnibus symlink step)
+  ansible.builtin.copy:
+    src: /etc/ssl/certs/ratlab_ca_bundle.crt
+    dest: "{{ gitlab_data_dir }}/config/trusted-certs/ratlab_ca_bundle.crt"
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0644'
+  failed_when: false
+
+- name: Deploy GitLab CE docker-compose.yml
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ gitlab_compose_dir }}/docker-compose.yml"
+    owner: root
+    group: root
+    mode: '0640'
+  register: gitlab_compose_file
+
+- name: Ensure GitLab CE container is running
+  ansible.builtin.command: docker compose -f {{ gitlab_compose_dir }}/docker-compose.yml up -d
+  changed_when: "'Started' in gitlab_up.stderr or 'Created' in gitlab_up.stderr or 'Recreated' in gitlab_up.stderr or 'Started' in gitlab_up.stdout"
+  register: gitlab_up
+
+- name: Check if ufw is installed
+  ansible.builtin.command: which ufw
+  register: ufw_gitlab_check
+  changed_when: false
+  failed_when: false
+
+- name: Allow GitLab SSH port in UFW
+  ansible.builtin.command: "ufw allow {{ gitlab_ssh_port }}/tcp"
+  when: ufw_gitlab_check.rc == 0
+  changed_when: false

@@ -36,6 +36,8 @@
     src: "{{ playbook_dir }}/../files/gitea_repos/{{ item }}/"
     dest: "/tmp/gitea_seed/{{ item }}/"
     delete: true
+    owner: false
+    group: false
     rsync_opts:
       - "--exclude=.git"
   loop:
@@ -48,6 +50,7 @@
   ansible.builtin.shell: |
     REPO="{{ item }}"
     cd "/tmp/gitea_seed/${REPO}"
+    git config --global --add safe.directory "/tmp/gitea_seed/${REPO}" || true
     if [ ! -d .git ]; then
       git init -b main
     fi

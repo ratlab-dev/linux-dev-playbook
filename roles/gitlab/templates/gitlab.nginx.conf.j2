@@ -30,3 +30,15 @@ server {
         proxy_send_timeout 3600s;
     }
 }
+{% if gitlab_alt_domain is defined and gitlab_alt_domain != gitlab_domain %}
+
+server {
+    listen 443 ssl;
+    server_name {{ gitlab_alt_domain }};
+
+    ssl_certificate /etc/ssl/certs/ratlab_wildcard.crt;
+    ssl_certificate_key /etc/ssl/private/ratlab_wildcard.key;
+
+    return 301 https://{{ gitlab_domain }}$request_uri;
+}
+{% endif %}

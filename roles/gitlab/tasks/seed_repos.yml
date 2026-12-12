@@ -11,7 +11,7 @@
     status_code: [200, 302]
   register: gitlab_ready_check
   until: gitlab_ready_check.status in [200, 302]
-  retries: 24
+  retries: 48
   delay: 5
   changed_when: false
 

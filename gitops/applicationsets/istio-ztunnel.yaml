@@ -34,7 +34,7 @@ spec:
                 value: 'istiod.{{name}}.ratlab.dev:15012'
               - name: caAddress
                 value: 'cert-manager-istio-csr.{{name}}.ratlab.dev:443'
-        - repoURL: https://git.ratlab.dev/admin/gitops.git
+        - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
           targetRevision: HEAD
           ref: values
       destination:

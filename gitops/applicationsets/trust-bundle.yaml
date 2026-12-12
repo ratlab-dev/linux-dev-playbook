@@ -8,7 +8,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://git.ratlab.dev/admin/gitops.git
+    repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
     targetRevision: HEAD
     path: apps/trust-bundle
   destination:

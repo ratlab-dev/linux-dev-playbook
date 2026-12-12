@@ -15,7 +15,7 @@ spec:
         valueFiles:
           - $values/apps/cert-manager/values.yaml
           - $values/apps/cert-manager/images.yaml
-    - repoURL: https://git.ratlab.dev/admin/gitops.git
+    - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
       targetRevision: HEAD
       ref: values
   destination:

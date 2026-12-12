@@ -12,3 +12,8 @@
 - name: Configure admin user and seed repositories in GitLab
   ansible.builtin.import_tasks: seed_repos.yml
   tags: [gitlab, gitlab_seed]
+
+- name: Deploy and register Docker-based GitLab Runner
+  ansible.builtin.import_tasks: runner.yml
+  when: gitlab_runner_enable | default(true) | bool
+  tags: [gitlab, gitlab_runner]

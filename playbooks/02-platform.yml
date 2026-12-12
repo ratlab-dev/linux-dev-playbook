@@ -1,0 +1,25 @@
+---
+# Layer 2: Host platform services (OpenBao, Gitea, Jenkins, Harbor)
+- name: Layer 2 - Platform Services
+  hosts: devbox
+  become: true
+  pre_tasks:
+    - name: Run shared pre-tasks
+      ansible.builtin.import_tasks: _common_pre_tasks.yml
+      tags: [always]
+  roles:
+    - role: openbao
+      tags: [openbao]
+      when: openbao_enable | default(true) | bool
+
+    - role: gitea
+      tags: [gitea]
+      when: gitea_enable | default(true) | bool
+
+    - role: jenkins
+      tags: [jenkins]
+      when: jenkins_enable | default(true) | bool
+
+    - role: harbor
+      tags: [harbor]
+      when: harbor_enable | default(true) | bool

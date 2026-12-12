@@ -1,0 +1,13 @@
+---
+# Layer 3: Kind Kubernetes clusters, Docker bridge networks, CoreDNS, Vault trust, Nginx
+- name: Layer 3 - Kubernetes Clusters
+  hosts: devbox
+  become: true
+  pre_tasks:
+    - name: Run shared pre-tasks
+      ansible.builtin.import_tasks: _common_pre_tasks.yml
+      tags: [always]
+  roles:
+    - role: kind_cluster
+      tags: [kind, kind_cluster]
+      when: kind_enable | default(true) | bool

@@ -1,0 +1,91 @@
+---
+# Tasks for publishing Helm charts and mirroring container images into Harbor OCI
+# Run standalone via: ansible-playbook playbooks/artifacts.yml
+
+- name: Copy Helm chart upload scripts and OCI guardrails to devbox
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/{{ item }}"
+    dest: "/usr/local/bin/{{ item | regex_replace('\\.sh$', '') }}"
+    owner: root
+    group: root
+    mode: '0755'
+  loop:
+    - upload-metallb-chart-to-harbor.sh
+    - upload-argocd-chart-to-harbor.sh
+    - upload-cert-manager-charts-to-harbor.sh
+    - upload-istio-charts-to-harbor.sh
+    - harbor-oci-guardrails.sh
+
+- name: Ensure official MetalLB chart is published to Harbor
+  ansible.builtin.shell: |
+    /usr/local/bin/upload-metallb-chart-to-harbor {{ metallb_version | default('0.14.9') | regex_replace('^v', '') }}
+  environment:
+    PATH: "{{ helm_install_dir | default('/usr/local/bin') }}:{{ ansible_env.PATH | default('/usr/local/bin:/usr/bin:/bin') }}"
+  register: metallb_harbor_push
+  changed_when: "'Successfully published' in metallb_harbor_push.stdout"
+  when: metallb_enable | default(false) | bool
+  tags: [harbor_charts, metallb]
+
+- name: Ensure official ArgoCD chart is published to Harbor
+  ansible.builtin.shell: |
+    /usr/local/bin/upload-argocd-chart-to-harbor {{ argocd_helm_chart_version | default('') }}
+  environment:
+    PATH: "{{ helm_install_dir | default('/usr/local/bin') }}:{{ ansible_env.PATH | default('/usr/local/bin:/usr/bin:/bin') }}"
+  register: argocd_harbor_push
+  changed_when: "'Successfully published' in argocd_harbor_push.stdout"
+  tags: [harbor_charts, argocd]
+
+- name: Ensure official cert-manager & trust-manager charts are published to Harbor
+  ansible.builtin.shell: |
+    /usr/local/bin/upload-cert-manager-charts-to-harbor {{ cert_manager_version | default('v1.21.3') }}
+  environment:
+    PATH: "{{ helm_install_dir | default('/usr/local/bin') }}:{{ ansible_env.PATH | default('/usr/local/bin:/usr/bin:/bin') }}"
+  register: cert_manager_harbor_push
+  changed_when: "'Successfully pushed' in cert_manager_harbor_push.stdout"
+  tags: [harbor_charts, cert_manager]
+
+- name: Ensure Istio Ambient & istio-csr charts and images are published to Harbor
+  ansible.builtin.shell: |
+    /usr/local/bin/upload-istio-charts-to-harbor {{ istio_version | default('1.29.2') }} {{ istio_csr_version | default('v0.19.1') }} {{ cert_manager_version | default('v1.21.3') }}
+  environment:
+    PATH: "{{ helm_install_dir | default('/usr/local/bin') }}:{{ ansible_env.PATH | default('/usr/local/bin:/usr/bin:/bin') }}"
+  register: istio_harbor_push
+  changed_when: "'Successfully published' in istio_harbor_push.stdout"
+  tags: [harbor_charts, harbor_images, istio]
+
+- name: Publish generic-app Helm chart to Harbor OCI registry
+  ansible.builtin.shell: |
+    set -e
+    CHART_DIR="/tmp/gitea_seed/app-helm-charts/generic-app"
+    if [ -d "$CHART_DIR" ]; then
+      TMP_PKG_DIR="/tmp/helm-pkg-generic-app"
+      rm -rf "$TMP_PKG_DIR"
+      mkdir -p "$TMP_PKG_DIR"
+      cd "$TMP_PKG_DIR"
+      /usr/local/bin/helm package "$CHART_DIR"
+      echo "{{ harbor_admin_password | default('admin') }}" | /usr/local/bin/helm registry login "{{ harbor_domain | default('registry.' ~ internal_domain) }}" --username admin --password-stdin
+      PKG=$(ls generic-app-*.tgz | head -n 1)
+      /usr/local/bin/helm push "$PKG" "oci://{{ harbor_domain | default('registry.' ~ internal_domain) }}/library/helm-charts"
+    fi
+  changed_when: false
+  tags: [harbor_charts]
+
+- name: Build and push initial commit-echoer scratch image to Harbor
+  ansible.builtin.shell: |
+    set -e
+    SRC_DIR="/tmp/gitea_seed/commit-echoer"
+    if [ -d "$SRC_DIR" ]; then
+      cd "$SRC_DIR"
+      GIT_HASH=$(git rev-parse --short HEAD 2>/dev/null || echo "initial")
+      GIT_FULL=$(git rev-parse HEAD 2>/dev/null || echo "initial")
+      REGISTRY="{{ harbor_domain | default('registry.' ~ internal_domain) }}"
+      IMAGE="${REGISTRY}/library/docker-images/commit-echoer"
+
+      echo "{{ harbor_admin_password | default('admin') }}" | docker login "$REGISTRY" -u admin --password-stdin
+      docker build --build-arg "COMMIT_ID=${GIT_HASH}" -t "${IMAGE}:latest" -t "${IMAGE}:${GIT_HASH}" -t "${IMAGE}:${GIT_FULL}" .
+      docker push "${IMAGE}:latest"
+      docker push "${IMAGE}:${GIT_HASH}"
+      docker push "${IMAGE}:${GIT_FULL}"
+    fi
+  changed_when: false
+  tags: [harbor_images]

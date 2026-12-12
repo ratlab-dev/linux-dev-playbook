@@ -172,4 +172,5 @@
   changed_when: false
 
 - name: Seed core development, shared library, and Helm repositories in Gitea
-  ansible.builtin.include_tasks: seed_repos.yml
+  ansible.builtin.import_tasks: seed_repos.yml
+  tags: [gitea, gitea_seed]

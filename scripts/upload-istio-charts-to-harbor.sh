@@ -73,10 +73,24 @@ done
 echo "=== [4/4] Mirroring Istio, istio-csr, and cert-manager container images to Harbor ==="
 echo "${HARBOR_PASS}" | "${DOCKER_BIN}" login "${HARBOR_REGISTRY}" -u "${HARBOR_USER}" --password-stdin
 
+harbor_tag_exists() {
+  local repo="$1"
+  local tag="$2"
+  local url="https://${HARBOR_REGISTRY}/v2/${repo}/tags/list"
+  curl -fsSk -u "${HARBOR_USER}:${HARBOR_PASS}" "${url}" 2>/dev/null | grep -qw "\"${tag}\""
+}
+
 mirror_image() {
   local src="$1"
   local dst="$2"
   validate_harbor_image_ref "${dst}"
+  local repo_tag="${dst#${HARBOR_REGISTRY}/}"
+  local repo="${repo_tag%:*}"
+  local tag="${repo_tag##*:}"
+  if harbor_tag_exists "${repo}" "${tag}"; then
+    echo "[SKIP] ${dst} already exists in Harbor"
+    return 0
+  fi
   echo "Mirroring ${src} -> ${dst}"
   "${DOCKER_BIN}" pull "${src}"
   "${DOCKER_BIN}" tag "${src}" "${dst}"

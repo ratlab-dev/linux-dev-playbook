@@ -1,0 +1,83 @@
+---
+# Nginx reverse proxy, dnsmasq, /etc/hosts, and node CA/hosts injection
+
+- name: Expose {{ current_cluster.name }} Kubernetes API through Nginx reverse proxy
+  block:
+    - name: Ensure Nginx websocket connection upgrade map exists
+      ansible.builtin.copy:
+        dest: /etc/nginx/conf.d/websocket-map.conf
+        content: |
+          map $http_upgrade $connection_upgrade {
+              default upgrade;
+              ''      close;
+          }
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Deploy Nginx reverse proxy site for {{ current_cluster.name }}
+      ansible.builtin.template:
+        src: k8s-cluster.nginx.conf.j2
+        dest: "/etc/nginx/sites-available/k8s-{{ current_cluster.name }}.conf"
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Enable Nginx site for {{ current_cluster.name }}
+      ansible.builtin.file:
+        src: "/etc/nginx/sites-available/k8s-{{ current_cluster.name }}.conf"
+        dest: "/etc/nginx/sites-enabled/k8s-{{ current_cluster.name }}.conf"
+        state: link
+
+    - name: Ensure dynamic dnsmasq hosts directory exists
+      ansible.builtin.file:
+        path: /etc/dnsmasq.hosts.d
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Register {{ current_cluster.name }} domain in dynamic dnsmasq hosts
+      ansible.builtin.copy:
+        dest: "/etc/dnsmasq.hosts.d/k8s-{{ current_cluster.name }}.hosts"
+        content: |
+          {% for dom in [current_cluster.domain, (current_cluster.alt_domain | default(''))] | select | unique %}
+          {% if tailscale_node_ip is defined and tailscale_node_ip | length > 0 %}
+          {{ tailscale_node_ip }} {{ dom }}
+          {% endif %}
+          {% if (ansible_default_ipv4 | default({})).address is defined and ansible_default_ipv4.address != (tailscale_node_ip | default('')) %}
+          {{ ansible_default_ipv4.address }} {{ dom }}
+          {% endif %}
+          {% endfor %}
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Ensure cluster domain is resolved locally in /etc/hosts
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: "127.0.0.1 {{ current_cluster.domain }}{% if current_cluster.alt_domain is defined %} {{ current_cluster.alt_domain }}{% endif %}"
+        state: present
+
+    - name: Reload Nginx to activate cluster proxy
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+
+    - name: Configure Root CA and DNS host resolution inside all Kind cluster nodes
+      ansible.builtin.shell: |
+        NODES=$(docker ps --filter "label=io.x-k8s.kind.cluster={{ current_cluster.name }}" --format "{% raw %}{{.Names}}{% endraw %}")
+        for node in $NODES; do
+          if [ -s /etc/ssl/certs/ratlab-root-ca.pem ]; then
+            docker cp /etc/ssl/certs/ratlab-root-ca.pem "${node}:/usr/local/share/ca-certificates/ratlab-ca.crt"
+            docker exec "${node}" update-ca-certificates >/dev/null 2>&1 || true
+            docker exec "${node}" systemctl restart containerd >/dev/null 2>&1 || true
+          fi
+          docker exec "${node}" sh -c '
+            HOSTS_LINE="{{ tailscale_node_ip }} {{ harbor_domain | default("registry." ~ internal_domain) }} {{ gitea_domain | default("git." ~ internal_domain) }} {{ jenkins_domain | default("jenkins." ~ internal_domain) }}"
+            grep -qF "{{ harbor_domain | default("registry." ~ internal_domain) }}" /etc/hosts || echo "${HOSTS_LINE}" >> /etc/hosts
+          '
+        done
+      changed_when: false
+
+

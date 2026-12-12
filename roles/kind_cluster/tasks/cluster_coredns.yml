@@ -1,0 +1,31 @@
+---
+# CoreDNS forwarding and Istio domain rewrite configuration
+
+- name: Configure CoreDNS forwarding for internal domains
+  block:
+    - name: Fetch current Corefile from coredns ConfigMap
+      ansible.builtin.command: >-
+        {{ kind_install_dir }}/kubectl --kubeconfig {{ cluster_kubeconfig }}
+        get cm coredns -n kube-system -o jsonpath='{.data.Corefile}'
+      register: current_corefile
+      changed_when: false
+
+    - name: Deploy CoreDNS update script from template
+      ansible.builtin.template:
+        src: update-coredns.py.j2
+        dest: /tmp/update-coredns.py
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Execute CoreDNS forwarder update script
+      ansible.builtin.command: python3 /tmp/update-coredns.py
+      register: coredns_patch_result
+      changed_when: "'successfully patched' in coredns_patch_result.stdout"
+
+    - name: Remove temporary update script
+      ansible.builtin.file:
+        path: /tmp/update-coredns.py
+        state: absent
+
+

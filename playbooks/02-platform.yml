@@ -1,5 +1,5 @@
 ---
-# Layer 2: Host platform services (OpenBao, Gitea, Jenkins, Harbor)
+# Layer 2: Host platform services (OpenBao, Harbor, GitLab CE + Runner)
 - name: Layer 2 - Platform Services
   hosts: devbox
   become: true
@@ -11,14 +11,6 @@
     - role: openbao
       tags: [openbao]
       when: openbao_enable | default(true) | bool
-
-    - role: gitea
-      tags: [gitea]
-      when: gitea_enable | default(true) | bool
-
-    - role: jenkins
-      tags: [jenkins]
-      when: jenkins_enable | default(true) | bool
 
     - role: harbor
       tags: [harbor]

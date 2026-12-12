@@ -139,7 +139,6 @@
       - "--exclude=.git"
   loop:
     - commit-echoer
-    - jenkins-shared-library
     - app-helm-charts
     - kargo-config
 

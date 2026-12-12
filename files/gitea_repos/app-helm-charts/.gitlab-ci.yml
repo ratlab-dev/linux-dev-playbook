@@ -1,0 +1,24 @@
+stages:
+  - publish
+
+variables:
+  HARBOR_REGISTRY: "registry.ratlab.dev"
+  CHART_REPO: "library/helm-charts"
+  HARBOR_USER: "admin"
+  HARBOR_PASS: "admin"
+
+package_and_push_chart:
+  stage: publish
+  image:
+    name: alpine/helm:3.16.4
+    entrypoint: [""]
+  tags:
+    - docker
+  script:
+    - cd generic-app
+    - helm package .
+    - echo "${HARBOR_PASS}" | helm registry login "${HARBOR_REGISTRY}" --username "${HARBOR_USER}" --password-stdin
+    - CHART_PACKAGE=$(ls generic-app-*.tgz | head -n 1)
+    - helm push "${CHART_PACKAGE}" "oci://${HARBOR_REGISTRY}/${CHART_REPO}"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'

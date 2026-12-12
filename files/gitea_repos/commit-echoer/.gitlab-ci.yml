@@ -1,0 +1,28 @@
+stages:
+  - build
+
+variables:
+  HARBOR_REGISTRY: "registry.ratlab.dev"
+  IMAGE_REPO: "library/docker-images/commit-echoer"
+  HARBOR_USER: "admin"
+  HARBOR_PASS: "admin"
+
+build_and_push:
+  stage: build
+  image: docker:27-cli
+  tags:
+    - docker
+  script:
+    - echo "${HARBOR_PASS}" | docker login "${HARBOR_REGISTRY}" -u "${HARBOR_USER}" --password-stdin
+    - |
+      docker build \
+        --build-arg "COMMIT_ID=${CI_COMMIT_SHORT_SHA}" \
+        -t "${HARBOR_REGISTRY}/${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA}" \
+        -t "${HARBOR_REGISTRY}/${IMAGE_REPO}:${CI_COMMIT_SHA}" \
+        -t "${HARBOR_REGISTRY}/${IMAGE_REPO}:latest" \
+        .
+    - docker push "${HARBOR_REGISTRY}/${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA}"
+    - docker push "${HARBOR_REGISTRY}/${IMAGE_REPO}:${CI_COMMIT_SHA}"
+    - docker push "${HARBOR_REGISTRY}/${IMAGE_REPO}:latest"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'

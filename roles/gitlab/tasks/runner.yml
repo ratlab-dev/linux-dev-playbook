@@ -1,6 +1,31 @@
 ---
 # Tasks for deploying and auto-registering a Docker-based GitLab Runner on the host
 
+- name: Ensure GitLab CI JWT and job token signing keys are configured
+  ansible.builtin.shell: |
+    docker exec {{ gitlab_container_name }} gitlab-rails runner "
+      s = ApplicationSetting.current
+      updates = {}
+      updates[:ci_jwt_signing_key] = OpenSSL::PKey::RSA.new(2048).to_pem if s.ci_jwt_signing_key.blank?
+      updates[:ci_job_token_signing_key] = OpenSSL::PKey::RSA.new(2048).to_pem if s.ci_job_token_signing_key.blank?
+      if updates.any?
+        s.update!(updates)
+        Gitlab::CurrentSettings.expire_current_application_settings
+        puts 'SET_CI_KEYS'
+      else
+        puts 'CI_KEYS_OK'
+      end
+    " | grep -E '^(SET_CI_KEYS|CI_KEYS_OK)$'
+  args:
+    executable: /bin/bash
+  register: gitlab_ci_jwt_key_result
+  changed_when: "'SET_CI_KEYS' in gitlab_ci_jwt_key_result.stdout"
+
+- name: Reload GitLab Puma after setting CI signing keys
+  ansible.builtin.command: docker exec {{ gitlab_container_name }} gitlab-ctl hup puma
+  when: "'SET_CI_KEYS' in gitlab_ci_jwt_key_result.stdout"
+  changed_when: true
+
 - name: Ensure GitLab Runner directories exist
   ansible.builtin.file:
     path: "{{ item }}"

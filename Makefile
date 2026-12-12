@@ -8,7 +8,7 @@ provision: ## Full from-scratch idempotent provisioning
 host: ## Layer 1: baseline, tailscale, dns, certbot, docker
 	$(ANSIBLE_PLAYBOOK) playbooks/01-host.yml
 
-platform: ## Layer 2: openbao, gitea, jenkins, harbor
+platform: ## Layer 2: openbao, harbor, gitlab
 	$(ANSIBLE_PLAYBOOK) playbooks/02-platform.yml
 
 clusters: ## Layer 3: kind clusters, networks, coredns, vault trust, nginx
@@ -17,7 +17,7 @@ clusters: ## Layer 3: kind clusters, networks, coredns, vault trust, nginx
 mesh: ## Layer 4: argocd, kargo, verify
 	$(ANSIBLE_PLAYBOOK) playbooks/04-mesh-gitops.yml
 
-gitops-sync: ## Fast path: push gitops/ and kargo-config/ to Gitea only
+gitops-sync: ## Fast path: push gitops/ and kargo-config/ to GitLab only
 	$(ANSIBLE_PLAYBOOK) playbooks/gitops-sync.yml
 
 harbor-sync: ## Fast path: mirror missing Helm charts/images to Harbor only

@@ -111,7 +111,7 @@
 
     - role: tailscale
       tags: [tailscale]
-      when: tailscale_auth_key is defined or tailscale_ssh | default(true)
+      when: tailscale_enable | default(true) | bool
 
     - role: dns
       tags: [dns]

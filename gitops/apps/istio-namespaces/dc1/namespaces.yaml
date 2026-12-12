@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: istio-system
+  labels:
+    topology.istio.io/network: dc1
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cert-manager

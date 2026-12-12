@@ -1,0 +1,140 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: live
+  namespace: istio-ambient
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: istio-ambient
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: https://git.ratlab.dev/admin/gitops.git
+            checkout:
+              - branch: main
+                path: ./src
+
+        - as: update-cni-image
+          uses: yaml-update
+          if: '${{ imageFrom("registry.ratlab.dev/library/docker-images/install-cni") != nil }}'
+          config:
+            path: ./src/apps/istio/cni/images.yaml
+            updates:
+              - key: global.tag
+                value: '${{ imageFrom("registry.ratlab.dev/library/docker-images/install-cni").Tag }}'
+
+        - as: update-istiod-image
+          uses: yaml-update
+          if: '${{ imageFrom("registry.ratlab.dev/library/docker-images/pilot") != nil }}'
+          config:
+            path: ./src/apps/istio/istiod/images.yaml
+            updates:
+              - key: global.tag
+                value: '${{ imageFrom("registry.ratlab.dev/library/docker-images/pilot").Tag }}'
+
+        - as: update-ztunnel-image
+          uses: yaml-update
+          if: '${{ imageFrom("registry.ratlab.dev/library/docker-images/ztunnel") != nil }}'
+          config:
+            path: ./src/apps/istio/ztunnel/images.yaml
+            updates:
+              - key: tag
+                value: '${{ imageFrom("registry.ratlab.dev/library/docker-images/ztunnel").Tag }}'
+
+        - as: update-istio-csr-image
+          uses: yaml-update
+          if: '${{ imageFrom("registry.ratlab.dev/library/docker-images/cert-manager-istio-csr") != nil }}'
+          config:
+            path: ./src/apps/istio-csr/images.yaml
+            updates:
+              - key: image.tag
+                value: '${{ imageFrom("registry.ratlab.dev/library/docker-images/cert-manager-istio-csr").Tag }}'
+
+        - as: update-cni-chart
+          uses: yaml-update
+          if: '${{ chartFrom("oci://registry.ratlab.dev/library/helm-charts/cni") != nil }}'
+          config:
+            path: ./src/applicationsets/istio-cni.yaml
+            updates:
+              - key: spec.template.spec.sources.0.targetRevision
+                value: '${{ chartFrom("oci://registry.ratlab.dev/library/helm-charts/cni").Version }}'
+
+        - as: update-istiod-chart
+          uses: yaml-update
+          if: '${{ chartFrom("oci://registry.ratlab.dev/library/helm-charts/istiod") != nil }}'
+          config:
+            path: ./src/applicationsets/istiod.yaml
+            updates:
+              - key: spec.template.spec.sources.0.targetRevision
+                value: '${{ chartFrom("oci://registry.ratlab.dev/library/helm-charts/istiod").Version }}'
+
+        - as: update-ztunnel-chart
+          uses: yaml-update
+          if: '${{ chartFrom("oci://registry.ratlab.dev/library/helm-charts/ztunnel") != nil }}'
+          config:
+            path: ./src/applicationsets/istio-ztunnel.yaml
+            updates:
+              - key: spec.template.spec.sources.0.targetRevision
+                value: '${{ chartFrom("oci://registry.ratlab.dev/library/helm-charts/ztunnel").Version }}'
+
+        - as: update-istio-csr-chart
+          uses: yaml-update
+          if: '${{ chartFrom("oci://registry.ratlab.dev/library/helm-charts/cert-manager-istio-csr") != nil }}'
+          config:
+            path: ./src/applicationsets/istio-csr.yaml
+            updates:
+              - key: spec.template.spec.sources.0.targetRevision
+                value: '${{ chartFrom("oci://registry.ratlab.dev/library/helm-charts/cert-manager-istio-csr").Version }}'
+
+        - uses: git-commit
+          as: commit
+          config:
+            path: ./src
+            message: "chore(kargo): promote istio-ambient images and charts"
+
+        - uses: git-push
+          config:
+            path: ./src
+            targetBranch: main
+
+        - uses: argocd-update
+          config:
+            apps:
+              - name: dc1-istio-cni
+                sources:
+                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                    desiredRevision: '${{ outputs.commit.commit }}'
+              - name: dc2-istio-cni
+                sources:
+                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                    desiredRevision: '${{ outputs.commit.commit }}'
+              - name: dc1-istiod
+                sources:
+                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                    desiredRevision: '${{ outputs.commit.commit }}'
+              - name: dc2-istiod
+                sources:
+                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                    desiredRevision: '${{ outputs.commit.commit }}'
+              - name: dc1-istio-ztunnel
+                sources:
+                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                    desiredRevision: '${{ outputs.commit.commit }}'
+              - name: dc2-istio-ztunnel
+                sources:
+                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                    desiredRevision: '${{ outputs.commit.commit }}'
+              - name: dc1-istio-csr
+                sources:
+                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                    desiredRevision: '${{ outputs.commit.commit }}'
+              - name: dc2-istio-csr
+                sources:
+                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                    desiredRevision: '${{ outputs.commit.commit }}'

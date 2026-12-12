@@ -9,7 +9,7 @@ spec:
   subscriptions:
     # 1. Container Image Subscription (any newly built commit sha image tag)
     - image:
-        repoURL: registry.ratlab.dev:8443/library/commit-echoer
+        repoURL: registry.ratlab.dev/library/docker-images/commit-echoer
         imageSelectionStrategy: NewestBuild
         allowTagsRegexes:
           - "^[0-9a-f]{7,40}$"
@@ -17,6 +17,6 @@ spec:
 
     # 2. Helm Chart Subscription (semver minor and patch version upgrades)
     - chart:
-        repoURL: oci://registry.ratlab.dev:8443/library/generic-app
+        repoURL: oci://registry.ratlab.dev/library/helm-charts/generic-app
         semverConstraint: "^0.1.0"
         insecureSkipTLSVerify: true

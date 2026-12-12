@@ -48,7 +48,7 @@
     tailscale up
     --authkey={{ tailscale_auth_key }}
     --hostname={{ tailscale_hostname | default(baseline_hostname | default(ansible_hostname)) }}
-    {% if tailscale_ssh | default(true) %}--ssh{% endif %}
+    {% if tailscale_ssh | default(false) | bool %}--ssh{% else %}--ssh=false{% endif %}
     {% if tailscale_accept_routes | default(true) %}--accept-routes{% endif %}
     {{ tailscale_extra_args | default('') }}
   when:
@@ -62,7 +62,7 @@
   ansible.builtin.command: >-
     tailscale up
     --hostname={{ tailscale_hostname | default(baseline_hostname | default(ansible_hostname)) }}
-    {% if tailscale_ssh | default(true) %}--ssh{% endif %}
+    {% if tailscale_ssh | default(false) | bool %}--ssh{% else %}--ssh=false{% endif %}
     {% if tailscale_accept_routes | default(true) %}--accept-routes{% endif %}
     {{ tailscale_extra_args | default('') }}
     --timeout=3s
@@ -129,7 +129,7 @@
 - name: Update Tailscale SSH settings (if already running)
   ansible.builtin.command: >-
     tailscale set
-    {% if tailscale_ssh | default(true) %}--ssh=true{% else %}--ssh=false{% endif %}
+    {% if tailscale_ssh | default(false) | bool %}--ssh=true{% else %}--ssh=false --accept-risk=lose-ssh{% endif %}
     {% if tailscale_accept_routes | default(true) %}--accept-routes=true{% endif %}
   when: tailscale_backend_state == "Running"
   changed_when: false

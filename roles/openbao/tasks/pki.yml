@@ -457,6 +457,43 @@
       environment: "{{ openbao_authenticated_env }}"
       changed_when: false
 
+    - name: Configure PKI role for Istio Ambient mesh SPIFFE & control-plane certificates
+      ansible.builtin.command: >-
+        {{ openbao_install_dir }}/bao write {{ openbao_pki_mount }}/roles/istio-mesh
+        allow_any_name=true
+        enforce_hostnames=false
+        allow_bare_domains=true
+        allow_subdomains=true
+        allowed_uri_sans="spiffe://*"
+        allow_ip_sans=true
+        require_cn=false
+        max_ttl="{{ openbao_pki_max_ttl }}"
+        ttl="24h"
+      environment: "{{ openbao_authenticated_env }}"
+      changed_when: false
+
+    - name: Create OpenBao policy for Istio CSR signing
+      ansible.builtin.copy:
+        dest: "{{ openbao_config_dir }}/istio-pki-sign-policy.hcl"
+        content: |
+          path "{{ openbao_pki_mount }}/sign/istio-mesh" {
+            capabilities = ["create", "update"]
+          }
+          path "{{ openbao_pki_mount }}/issue/istio-mesh" {
+            capabilities = ["create", "update"]
+          }
+          path "{{ openbao_pki_mount }}/ca/pem" {
+            capabilities = ["read"]
+          }
+        owner: "{{ openbao_user }}"
+        group: "{{ openbao_group }}"
+        mode: '0640'
+
+    - name: Write istio-pki-sign policy to OpenBao
+      ansible.builtin.command: "{{ openbao_install_dir }}/bao policy write istio-pki-sign {{ openbao_config_dir }}/istio-pki-sign-policy.hcl"
+      environment: "{{ openbao_authenticated_env }}"
+      changed_when: false
+
     - name: Deploy OpenBao PKI access policy (excludes vault.ratlab.dev)
       ansible.builtin.template:
         src: pki-policy.hcl.j2
@@ -469,6 +506,18 @@
       ansible.builtin.command: "{{ openbao_install_dir }}/bao policy write ratlab-services {{ openbao_config_dir }}/ratlab-services-policy.hcl"
       environment: "{{ openbao_authenticated_env }}"
       changed_when: false
+
+    - name: Deploy Ratlab CA bundle to /etc/ssl/certs/ratlab_ca_bundle.crt
+      ansible.builtin.copy:
+        content: |
+          {{ lookup('ansible.builtin.file', playbook_dir ~ '/../files/certs/intermediate.crt', errors='ignore') | trim }}
+          {% if local_root_ca_stat.stat.exists %}
+          {{ lookup('ansible.builtin.file', openbao_pki_root_ca_file) | trim }}
+          {% endif %}
+        dest: /etc/ssl/certs/ratlab_ca_bundle.crt
+        owner: root
+        group: root
+        mode: '0644'
 
     - name: Deploy service certificate issuance helper script (/usr/local/bin/issue-service-cert)
       ansible.builtin.copy:

@@ -59,11 +59,11 @@ cd ${WORKSPACE}/generic-app
 helm package .
 
 echo "Logging into Harbor OCI registry..."
-echo "admin" | helm registry login registry.ratlab.dev:8443 --username admin --password-stdin
+echo "admin" | helm registry login registry.ratlab.dev --username admin --password-stdin
 
 echo "Pushing generic-app chart to Harbor OCI..."
 CHART_PACKAGE=$(ls generic-app-*.tgz | head -n 1)
-helm push "${CHART_PACKAGE}" oci://registry.ratlab.dev:8443/library
+helm push "${CHART_PACKAGE}" oci://registry.ratlab.dev/library/helm-charts
 echo "Chart successfully published to Harbor with verified TLS."
 '''
                 }

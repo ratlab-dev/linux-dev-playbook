@@ -1,0 +1,48 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: istiod
+  namespace: argocd
+spec:
+  generators:
+    - clusters:
+        selector:
+          matchLabels:
+            istio-ambient: "true"
+  template:
+    metadata:
+      name: '{{name}}-istiod'
+      annotations:
+        argocd.argoproj.io/sync-wave: "5"
+        kargo.akuity.io/authorized-stage: "istio-ambient:live"
+    spec:
+      project: default
+      sources:
+        - repoURL: registry.ratlab.dev/library/helm-charts
+          chart: istiod
+          targetRevision: 1.29.2
+          helm:
+            valueFiles:
+              - $values/apps/istio/istiod/values.yaml
+              - $values/apps/istio/istiod/images.yaml
+            parameters:
+              - name: global.multiCluster.clusterName
+                value: '{{name}}'
+              - name: global.network
+                value: '{{name}}'
+              - name: global.caAddress
+                value: 'cert-manager-istio-csr.{{name}}.ratlab.dev:443'
+              - name: meshConfig.defaultConfig.discoveryAddress
+                value: 'istiod.{{name}}.ratlab.dev:15012'
+        - repoURL: https://git.ratlab.dev/admin/gitops.git
+          targetRevision: HEAD
+          ref: values
+      destination:
+        server: '{{server}}'
+        namespace: istio-system
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - ServerSideApply=true

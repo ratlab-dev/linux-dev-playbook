@@ -1,0 +1,45 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: istio-csr
+  namespace: argocd
+spec:
+  generators:
+    - clusters:
+        selector:
+          matchLabels:
+            istio-ambient: "true"
+  template:
+    metadata:
+      name: '{{name}}-istio-csr'
+      annotations:
+        argocd.argoproj.io/sync-wave: "3"
+        kargo.akuity.io/authorized-stage: "istio-ambient:live"
+    spec:
+      project: default
+      sources:
+        - repoURL: registry.ratlab.dev/library/helm-charts
+          chart: cert-manager-istio-csr
+          targetRevision: 0.19.1
+          helm:
+            valueFiles:
+              - $values/apps/istio-csr/values.yaml
+              - $values/apps/istio-csr/images.yaml
+            parameters:
+              - name: "app.tls.certificateDNSNames[0]"
+                value: "cert-manager-istio-csr.{{name}}.ratlab.dev"
+              - name: "app.server.clusterID"
+                value: "{{name}}"
+        - repoURL: https://git.ratlab.dev/admin/gitops.git
+          targetRevision: HEAD
+          ref: values
+      destination:
+        server: '{{server}}'
+        namespace: istio-system
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true

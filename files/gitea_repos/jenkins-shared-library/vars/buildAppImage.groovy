@@ -1,7 +1,7 @@
 def call(Map config = [:]) {
     def appName = config.get('appName', 'app')
-    def imageRepo = config.get('imageRepo', "library/${appName}")
-    def registryHost = config.get('registryHost', 'registry.ratlab.dev:8443')
+    def imageRepo = config.get('imageRepo', "library/docker-images/${appName}")
+    def registryHost = config.get('registryHost', 'registry.ratlab.dev')
 
     pipeline {
         agent {

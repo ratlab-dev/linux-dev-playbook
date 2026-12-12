@@ -98,3 +98,20 @@
   ansible.builtin.command: "{{ ca_update_cmd }}"
   when: (copied_ca_files is changed) or (copied_raw_cas is changed)
   changed_when: true
+
+- name: Ensure Ratlab CA bundle exists in /etc/ssl/certs
+  ansible.builtin.copy:
+    content: |
+      {% if lookup('ansible.builtin.file', playbook_dir ~ '/../files/certs/intermediate.crt', errors='ignore') | length > 0 %}
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../files/certs/intermediate.crt') | trim }}
+      {% endif %}
+      {% if lookup('ansible.builtin.file', playbook_dir ~ '/../files/certs/ratlab-root-ca.crt', errors='ignore') | length > 0 %}
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../files/certs/ratlab-root-ca.crt') | trim }}
+      {% endif %}
+    dest: /etc/ssl/certs/ratlab_ca_bundle.crt
+    owner: root
+    group: root
+    mode: '0644'
+  when:
+    - (lookup('ansible.builtin.file', playbook_dir ~ '/../files/certs/intermediate.crt', errors='ignore') | length > 0)
+    - (lookup('ansible.builtin.file', playbook_dir ~ '/../files/certs/ratlab-root-ca.crt', errors='ignore') | length > 0)

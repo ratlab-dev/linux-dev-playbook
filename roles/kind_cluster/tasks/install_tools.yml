@@ -103,3 +103,68 @@
     - "{{ kind_config_dir }}"
     - "{{ kind_tls_dir }}"
     - /root/.kube
+
+- name: Install and enable cloud-provider-kind for Kind LoadBalancers
+  block:
+    - name: Check if cloud-provider-kind is installed
+      ansible.builtin.stat:
+        path: "{{ kind_install_dir }}/cloud-provider-kind"
+      register: cpk_stat
+
+    - name: Download cloud-provider-kind archive
+      ansible.builtin.get_url:
+        url: "https://github.com/kubernetes-sigs/cloud-provider-kind/releases/download/{{ cloud_provider_kind_version }}/cloud-provider-kind_{{ cloud_provider_kind_version | regex_replace('^v', '') }}_linux_{{ k8s_arch }}.tar.gz"
+        dest: "/tmp/cloud-provider-kind-{{ cloud_provider_kind_version }}.tar.gz"
+        mode: '0644'
+        timeout: 120
+      when: not cpk_stat.stat.exists
+
+    - name: Extract cloud-provider-kind binary
+      ansible.builtin.unarchive:
+        src: "/tmp/cloud-provider-kind-{{ cloud_provider_kind_version }}.tar.gz"
+        dest: "{{ kind_install_dir }}"
+        include:
+          - cloud-provider-kind
+        remote_src: true
+      when: not cpk_stat.stat.exists
+
+    - name: Ensure cloud-provider-kind binary permissions
+      ansible.builtin.file:
+        path: "{{ kind_install_dir }}/cloud-provider-kind"
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Clean up cloud-provider-kind archive
+      ansible.builtin.file:
+        path: "/tmp/cloud-provider-kind-{{ cloud_provider_kind_version }}.tar.gz"
+        state: absent
+
+    - name: Install cloud-provider-kind systemd service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/cloud-provider-kind.service
+        content: |
+          [Unit]
+          Description=Cloud Provider KIND (LoadBalancer controller for Kind clusters)
+          After=docker.service
+          Requires=docker.service
+
+          [Service]
+          Type=simple
+          ExecStart={{ kind_install_dir }}/cloud-provider-kind --gateway-channel=disabled
+          Restart=always
+          RestartSec=5
+
+          [Install]
+          WantedBy=multi-user.target
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Enable and start cloud-provider-kind service
+      ansible.builtin.systemd:
+        name: cloud-provider-kind
+        enabled: true
+        state: started
+        daemon_reload: true
+  when: cloud_provider_kind_enable | default(true) | bool

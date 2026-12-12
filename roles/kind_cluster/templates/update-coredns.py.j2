@@ -1,13 +1,47 @@
-import subprocess, sys, json
+import subprocess, sys, json, re
 
 kubeconfig = "{{ cluster_kubeconfig }}"
 dns_ip = "{{ tailscale_node_ip | default(ansible_default_ipv4.address) }}"
 domain = "{{ internal_domain | default('ratlab.dev') }}"
+cluster_name = "{{ current_cluster.name }}"
+is_istio_cluster = {{ 'True' if (current_cluster.istio_network is defined) else 'False' }}
 
 cmd = ["{{ kind_install_dir }}/kubectl", "--kubeconfig", kubeconfig, "get", "cm", "coredns", "-n", "kube-system", "-o", "jsonpath={.data.Corefile}"]
 corefile = subprocess.check_output(cmd).decode('utf-8')
 
-if domain not in corefile:
+changed = False
+new_corefile = corefile
+
+if is_istio_cluster:
+    istiod_fqdn = f"istiod.{cluster_name}.{domain}"
+    csr_fqdn = f"cert-manager-istio-csr.{cluster_name}.{domain}"
+    # Remove any old rewrite lines inside .:53
+    for old_line in [
+        f"    rewrite name {istiod_fqdn} istiod.istio-system.svc.cluster.local\n",
+        f"    rewrite name {csr_fqdn} cert-manager-istio-csr.istio-system.svc.cluster.local\n",
+    ]:
+        if old_line in new_corefile:
+            new_corefile = new_corefile.replace(old_line, "")
+            changed = True
+
+    istio_block_header = istiod_fqdn + ":53 " + csr_fqdn + ":53"
+    if istio_block_header not in new_corefile:
+        istio_block = (
+            "\n" + istio_block_header + " {\n"
+            + "    errors\n"
+            + "    rewrite name " + istiod_fqdn + " istiod.istio-system.svc.cluster.local\n"
+            + "    rewrite name " + csr_fqdn + " cert-manager-istio-csr.istio-system.svc.cluster.local\n"
+            + "    kubernetes cluster.local in-addr.arpa ip6.arpa {\n"
+            + "       pods insecure\n"
+            + "       fallthrough in-addr.arpa ip6.arpa\n"
+            + "       ttl 30\n"
+            + "    }\n"
+            + "}\n"
+        )
+        new_corefile = new_corefile.strip() + istio_block
+        changed = True
+
+if f"{domain}:53" not in new_corefile:
     forward_block = "\n" + domain + """:53 {
     errors
     cache 30
@@ -19,10 +53,13 @@ ratl:53 {
     forward . """ + dns_ip + """
 }
 """
-    new_corefile = corefile.strip() + forward_block
+    new_corefile = new_corefile.strip() + forward_block
+    changed = True
+
+if changed:
     patch_json = json.dumps({"data": {"Corefile": new_corefile}})
     subprocess.check_call(["{{ kind_install_dir }}/kubectl", "--kubeconfig", kubeconfig, "patch", "cm", "coredns", "-n", "kube-system", "-p", patch_json])
     subprocess.check_call(["{{ kind_install_dir }}/kubectl", "--kubeconfig", kubeconfig, "rollout", "restart", "deployment", "coredns", "-n", "kube-system"])
     print("CoreDNS successfully patched and restarted")
 else:
-    print("CoreDNS already contains forwarder")
+    print("CoreDNS already up to date")

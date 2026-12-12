@@ -1,0 +1,4 @@
+image:
+  registry: registry.ratlab.dev
+  repository: library/docker-images/cert-manager-istio-csr
+  tag: v0.19.1

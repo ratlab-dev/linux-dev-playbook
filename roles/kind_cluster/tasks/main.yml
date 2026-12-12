@@ -121,6 +121,72 @@
     loop_var: current_cluster
   tags: [kind, kind_cluster]
 
+- name: Configure persistent inter-cluster Docker bridge routing
+  block:
+    - name: Enable IPv4 forwarding for inter-cluster Docker bridge routing
+      ansible.posix.sysctl:
+        name: net.ipv4.ip_forward
+        value: '1'
+        sysctl_set: true
+        state: present
+        reload: true
+
+    - name: Install inter-cluster Docker bridge routing script
+      ansible.builtin.copy:
+        dest: /usr/local/bin/ratlab-kind-routing.sh
+        content: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          BRIDGES=()
+          {% for c in kind_clusters %}
+          {% if c.docker_bridge is defined %}
+          BRIDGES+=("{{ c.docker_bridge }}")
+          {% endif %}
+          {% endfor %}
+          KIND_BRIDGE_ID=$(docker network inspect kind -f '{% raw %}{{.Id}}{% endraw %}' 2>/dev/null | cut -c1-12 || true)
+          if [ -n "$KIND_BRIDGE_ID" ] && ip link show "br-${KIND_BRIDGE_ID}" >/dev/null 2>&1; then
+            BRIDGES+=("br-${KIND_BRIDGE_ID}")
+          fi
+          for src in "${BRIDGES[@]}"; do
+            for dst in "${BRIDGES[@]}"; do
+              if [ "$src" != "$dst" ]; then
+                iptables -C DOCKER-USER -i "$src" -o "$dst" -j ACCEPT 2>/dev/null || \
+                  iptables -I DOCKER-USER 1 -i "$src" -o "$dst" -j ACCEPT
+              fi
+            done
+          done
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Install ratlab-kind-routing systemd service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/ratlab-kind-routing.service
+        content: |
+          [Unit]
+          Description=Ratlab Kind Inter-Cluster Docker Bridge Routing
+          After=docker.service
+          Requires=docker.service
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/usr/local/bin/ratlab-kind-routing.sh
+
+          [Install]
+          WantedBy=multi-user.target
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Enable and run ratlab-kind-routing service
+      ansible.builtin.systemd:
+        name: ratlab-kind-routing
+        enabled: true
+        state: restarted
+        daemon_reload: true
+  tags: [kind, kind_cluster]
+
 - name: Generate multi-cluster kubeconfigs for local and remote usage
   ansible.builtin.import_tasks: kubeconfig.yml
   tags: [kind, kind_kubeconfig, kubeconfig]

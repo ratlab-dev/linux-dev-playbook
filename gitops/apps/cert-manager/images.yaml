@@ -1,0 +1,15 @@
+image:
+  repository: registry.ratlab.dev/library/docker-images/cert-manager-controller
+  tag: v1.21.3
+webhook:
+  image:
+    repository: registry.ratlab.dev/library/docker-images/cert-manager-webhook
+    tag: v1.21.3
+cainjector:
+  image:
+    repository: registry.ratlab.dev/library/docker-images/cert-manager-cainjector
+    tag: v1.21.3
+startupapicheck:
+  image:
+    repository: registry.ratlab.dev/library/docker-images/cert-manager-startupapicheck
+    tag: v1.21.3

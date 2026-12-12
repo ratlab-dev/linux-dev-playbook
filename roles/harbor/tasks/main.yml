@@ -27,38 +27,25 @@
     - { dir: "redis", owner: "999", group: "999", mode: "0755" }
     - { dir: "secret", owner: "root", group: "root", mode: "0755" }
 
-- name: Provision wildcard TLS certificate for Harbor
+- name: Provision TLS certificate for Harbor via Ratlab Intermediate PKI
   block:
-    - name: Check if central wildcard certificate exists
+    - name: Check if Harbor TLS certificate exists
       ansible.builtin.stat:
-        path: /etc/ssl/certs/ratlab_wildcard.crt
-      register: central_wildcard_stat_harbor
+        path: "{{ harbor_tls_dir }}/harbor.crt"
+      register: harbor_cert_stat
 
-    - name: Issue wildcard TLS certificate via OpenBao Intermediate PKI if missing
+    - name: Verify Harbor TLS certificate validity
+      ansible.builtin.command: openssl x509 -checkend 2592000 -noout -in {{ harbor_tls_dir }}/harbor.crt
+      register: harbor_cert_checkend
+      when: harbor_cert_stat.stat.exists
+      changed_when: false
+      failed_when: false
+
+    - name: Issue Harbor TLS certificate via OpenBao Intermediate PKI
       ansible.builtin.command: >-
-        /usr/local/bin/issue-service-cert "*.{{ internal_domain | default('ratlab.dev') }}" {{ harbor_tls_dir }}/harbor.crt {{ harbor_tls_dir }}/harbor.key
-      when: not central_wildcard_stat_harbor.stat.exists
+        /usr/local/bin/issue-service-cert "{{ harbor_domain | default('registry.' ~ internal_domain) }}" {{ harbor_tls_dir }}/harbor.crt {{ harbor_tls_dir }}/harbor.key
+      when: not harbor_cert_stat.stat.exists or (harbor_cert_checkend is defined and harbor_cert_checkend.rc != 0)
       changed_when: true
-
-    - name: Deploy central wildcard certificate to Harbor TLS directory
-      ansible.builtin.copy:
-        src: /etc/ssl/certs/ratlab_wildcard.crt
-        dest: "{{ harbor_tls_dir }}/harbor.crt"
-        remote_src: true
-        owner: root
-        group: root
-        mode: '0644'
-      when: central_wildcard_stat_harbor.stat.exists
-
-    - name: Deploy central wildcard key to Harbor TLS directory
-      ansible.builtin.copy:
-        src: /etc/ssl/private/ratlab_wildcard.key
-        dest: "{{ harbor_tls_dir }}/harbor.key"
-        remote_src: true
-        owner: root
-        group: root
-        mode: '0600'
-      when: central_wildcard_stat_harbor.stat.exists
 
 - name: Secure Harbor TLS certificates
   ansible.builtin.file:
@@ -113,7 +100,7 @@
 - name: Bind Harbor proxy ports to localhost only
   ansible.builtin.replace:
     path: "{{ harbor_install_dir }}/docker-compose.yml"
-    regexp: '^\s*-\s*([0-9]+:(?:8080|8443))'
+    regexp: '^\s*-\s*"?([0-9]+:(?:8080|8443|8444))"?'
     replace: '      - 127.0.0.1:\1'
   when: harbor_config.changed or not harbor_install_script.stat.exists
 
@@ -139,7 +126,7 @@
     enabled: true
     state: started
 
-- name: Allow Harbor Nginx alt HTTPS port in UFW if installed
+- name: Ensure port 8443 is closed in UFW if installed
   block:
     - name: Check if ufw is installed
       ansible.builtin.command: which ufw
@@ -147,12 +134,11 @@
       changed_when: false
       failed_when: false
 
-    - name: Allow Harbor traffic in UFW
-      ansible.builtin.command: "{{ item }}"
-      loop:
-        - "ufw allow {{ (ratlab_ports | default({})).nginx_https_alt | default(8443) }}/tcp"
+    - name: Delete allow port 8443 in UFW
+      ansible.builtin.command: ufw delete allow 8443/tcp
       when: ufw_harbor_check.rc == 0
       changed_when: false
+      failed_when: false
 
 - name: Register Harbor and Registry DNS entries in ratlab dynamic DNS
   ansible.builtin.copy:
@@ -279,6 +265,9 @@
       loop:
         - upload-metallb-chart-to-harbor.sh
         - upload-argocd-chart-to-harbor.sh
+        - upload-cert-manager-charts-to-harbor.sh
+        - upload-istio-charts-to-harbor.sh
+        - harbor-oci-guardrails.sh
 
     - name: Ensure official MetalLB chart is published to Harbor
       ansible.builtin.shell: |
@@ -287,6 +276,7 @@
         PATH: "{{ helm_install_dir | default('/usr/local/bin') }}:{{ ansible_env.PATH | default('/usr/local/bin:/usr/bin:/bin') }}"
       register: metallb_harbor_push
       changed_when: "'Successfully published' in metallb_harbor_push.stdout"
+      when: metallb_enable | default(false) | bool
 
     - name: Ensure official ArgoCD chart is published to Harbor
       ansible.builtin.shell: |
@@ -295,6 +285,22 @@
         PATH: "{{ helm_install_dir | default('/usr/local/bin') }}:{{ ansible_env.PATH | default('/usr/local/bin:/usr/bin:/bin') }}"
       register: argocd_harbor_push
       changed_when: "'Successfully published' in argocd_harbor_push.stdout"
+
+    - name: Ensure official cert-manager & trust-manager charts are published to Harbor
+      ansible.builtin.shell: |
+        /usr/local/bin/upload-cert-manager-charts-to-harbor {{ cert_manager_version | default('v1.21.3') }}
+      environment:
+        PATH: "{{ helm_install_dir | default('/usr/local/bin') }}:{{ ansible_env.PATH | default('/usr/local/bin:/usr/bin:/bin') }}"
+      register: cert_manager_harbor_push
+      changed_when: "'Successfully pushed' in cert_manager_harbor_push.stdout"
+
+    - name: Ensure Istio Ambient & istio-csr charts and images are published to Harbor
+      ansible.builtin.shell: |
+        /usr/local/bin/upload-istio-charts-to-harbor {{ istio_version | default('1.29.2') }} {{ istio_csr_version | default('v0.19.1') }} {{ cert_manager_version | default('v1.21.3') }}
+      environment:
+        PATH: "{{ helm_install_dir | default('/usr/local/bin') }}:{{ ansible_env.PATH | default('/usr/local/bin:/usr/bin:/bin') }}"
+      register: istio_harbor_push
+      changed_when: "'Successfully published' in istio_harbor_push.stdout"
 
     - name: Publish generic-app Helm chart to Harbor OCI registry
       ansible.builtin.shell: |
@@ -306,9 +312,9 @@
           mkdir -p "$TMP_PKG_DIR"
           cd "$TMP_PKG_DIR"
           /usr/local/bin/helm package "$CHART_DIR"
-          echo "{{ harbor_admin_password | default('admin') }}" | /usr/local/bin/helm registry login "{{ harbor_domain | default('registry.' ~ internal_domain) }}:{{ (ratlab_ports | default({})).nginx_https_alt | default(8443) }}" --username admin --password-stdin --insecure
+          echo "{{ harbor_admin_password | default('admin') }}" | /usr/local/bin/helm registry login "{{ harbor_domain | default('registry.' ~ internal_domain) }}" --username admin --password-stdin
           PKG=$(ls generic-app-*.tgz | head -n 1)
-          /usr/local/bin/helm push "$PKG" "oci://{{ harbor_domain | default('registry.' ~ internal_domain) }}:{{ (ratlab_ports | default({})).nginx_https_alt | default(8443) }}/library"
+          /usr/local/bin/helm push "$PKG" "oci://{{ harbor_domain | default('registry.' ~ internal_domain) }}/library/helm-charts"
         fi
       changed_when: false
 
@@ -320,8 +326,8 @@
           cd "$SRC_DIR"
           GIT_HASH=$(git rev-parse --short HEAD 2>/dev/null || echo "initial")
           GIT_FULL=$(git rev-parse HEAD 2>/dev/null || echo "initial")
-          REGISTRY="{{ harbor_domain | default('registry.' ~ internal_domain) }}:{{ (ratlab_ports | default({})).nginx_https_alt | default(8443) }}"
-          IMAGE="${REGISTRY}/library/commit-echoer"
+          REGISTRY="{{ harbor_domain | default('registry.' ~ internal_domain) }}"
+          IMAGE="${REGISTRY}/library/docker-images/commit-echoer"
 
           echo "{{ harbor_admin_password | default('admin') }}" | docker login "$REGISTRY" -u admin --password-stdin
           docker build --build-arg "COMMIT_ID=${GIT_HASH}" -t "${IMAGE}:latest" -t "${IMAGE}:${GIT_HASH}" -t "${IMAGE}:${GIT_FULL}" .

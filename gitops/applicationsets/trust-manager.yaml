@@ -8,7 +8,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: registry.ratlab.dev:8443/library
+    repoURL: registry.ratlab.dev/library/helm-charts
     chart: trust-manager
     targetRevision: v0.26.0
     helm:

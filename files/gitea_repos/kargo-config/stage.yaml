@@ -24,24 +24,24 @@ spec:
         # Step 2: Update container image tag and sidecar image in images.yaml if new image freight exists
         - as: update-image
           uses: yaml-update
-          if: '${{ imageFrom("registry.ratlab.dev:8443/library/commit-echoer") != nil }}'
+          if: '${{ imageFrom("registry.ratlab.dev/library/docker-images/commit-echoer") != nil }}'
           config:
             path: ./src/apps/commit-echoer/images.yaml
             updates:
               - key: image.tag
-                value: '${{ imageFrom("registry.ratlab.dev:8443/library/commit-echoer").Tag }}'
+                value: '${{ imageFrom("registry.ratlab.dev/library/docker-images/commit-echoer").Tag }}'
               - key: sidecars.0.image
-                value: '${{ "registry.ratlab.dev:8443/library/commit-echoer:" + imageFrom("registry.ratlab.dev:8443/library/commit-echoer").Tag }}'
+                value: '${{ "registry.ratlab.dev/library/docker-images/commit-echoer:" + imageFrom("registry.ratlab.dev/library/docker-images/commit-echoer").Tag }}'
 
         # Step 3: Update Helm chart targetRevision in commit-echoer application if new chart freight exists
         - as: update-chart
           uses: yaml-update
-          if: '${{ chartFrom("oci://registry.ratlab.dev:8443/library/generic-app") != nil }}'
+          if: '${{ chartFrom("oci://registry.ratlab.dev/library/helm-charts/generic-app") != nil }}'
           config:
             path: ./src/applicationsets/commit-echoer.yaml
             updates:
               - key: spec.sources.0.targetRevision
-                value: '${{ chartFrom("oci://registry.ratlab.dev:8443/library/generic-app").Version }}'
+                value: '${{ chartFrom("oci://registry.ratlab.dev/library/helm-charts/generic-app").Version }}'
 
         # Step 4: Commit updated configuration to Git
         - uses: git-commit
@@ -62,5 +62,5 @@ spec:
             apps:
               - name: commit-echoer
                 sources:
-                  - repoURL: https://git.ratlab.dev:3000/admin/gitops.git
+                  - repoURL: https://git.ratlab.dev/admin/gitops.git
                     desiredRevision: '${{ outputs.commit.commit }}'

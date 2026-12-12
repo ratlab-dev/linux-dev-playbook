@@ -28,13 +28,33 @@
       fi
     fi
 
+    # Inject Ratlab Root CA base64 into Istio Vault Issuer manifests
+    if [ -s /etc/ssl/certs/ratlab-root-ca.pem ]; then
+      ROOT_CA_B64=$(base64 -w0 /etc/ssl/certs/ratlab-root-ca.pem)
+      find /tmp/gitops-init/apps/istio-vault-issuer -type f -name "issuer.yaml" -exec \
+        sed -i "s|__RATLAB_ROOT_CA_B64__|${ROOT_CA_B64}|g" {} +
+    fi
+
+    # Fetch Gateway API CRDs for Istio Ambient multi-cluster
+    mkdir -p /tmp/gitops-init/apps/gateway-api-crds
+    if [ ! -s /tmp/gitops-init/apps/gateway-api-crds/gateway-api-crds.yaml ]; then
+      curl -fsSL "https://github.com/kubernetes-sigs/gateway-api/releases/download/{{ gateway_api_version | default('v1.3.0') }}/experimental-install.yaml" \
+        -o /tmp/gitops-init/apps/gateway-api-crds/gateway-api-crds.yaml
+    fi
+
+    {% if not (metallb_enable | default(false) | bool) %}
+    rm -f /tmp/gitops-init/applicationsets/metallb-engine.yaml /tmp/gitops-init/applicationsets/metallb-config.yaml
+    {% endif %}
+
     # Ensure Harbor OCI registry URL and Gitea URL in manifests match variables
-    HARBOR_REGISTRY="{{ harbor_domain | default('registry.' ~ internal_domain) }}:{{ (ratlab_ports | default({})).nginx_https_alt | default(8443) }}"
-    GITEA_URL="https://git.{{ internal_domain | default('ratlab.dev') }}:{{ gitea_http_port | default(3000) }}/admin/{{ argocd_gitops_repo_name | default('gitops') }}.git"
+    HARBOR_REGISTRY="{{ harbor_domain | default('registry.' ~ internal_domain) }}"
+    GITEA_URL="https://git.{{ internal_domain | default('ratlab.dev') }}/admin/{{ argocd_gitops_repo_name | default('gitops') }}.git"
 
     find /tmp/gitops-init -type f \( -name "*.yaml" -o -name "*.yml" \) -exec sed -i \
       -e "s|registry\.ratlab\.dev:8443/library|${HARBOR_REGISTRY}/library|g" \
-      -e "s|https://git\.ratlab\.dev:3000/admin/gitops\.git|${GITEA_URL}|g" {} +
+      -e "s|registry\.ratlab\.dev:8443|${HARBOR_REGISTRY}|g" \
+      -e "s|https://git\.ratlab\.dev:3000/admin/gitops\.git|${GITEA_URL}|g" \
+      -e "s|https://git\.{{ internal_domain | default('ratlab.dev') }}:3000/admin/gitops\.git|${GITEA_URL}|g" {} +
   changed_when: false
 
 - name: Ensure Gitea repository {{ argocd_gitops_repo_name }} exists

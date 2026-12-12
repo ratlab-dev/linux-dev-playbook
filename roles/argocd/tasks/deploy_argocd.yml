@@ -15,9 +15,9 @@
     {{ kind_install_dir }}/kubectl --kubeconfig {{ argocd_kubeconfig }} apply -f -
   changed_when: false
 
-- name: Read Ratlab Root CA certificate from devbox
+- name: Read Ratlab CA bundle certificate from devbox
   ansible.builtin.slurp:
-    src: /etc/ssl/certs/ratlab-root-ca.pem
+    src: /etc/ssl/certs/ratlab_ca_bundle.crt
   register: ratlab_ca_slurp
   ignore_errors: true
 
@@ -27,19 +27,36 @@
 
 - name: Ensure argocd-tls-certs-cm exists with Helm adoption ownership metadata
   ansible.builtin.shell: |
-    if [ -f /etc/ssl/certs/ratlab-root-ca.pem ]; then
+    if ! {{ kind_install_dir }}/kubectl --kubeconfig {{ argocd_kubeconfig }} get configmap argocd-tls-certs-cm -n {{ argocd_namespace }} >/dev/null 2>&1; then
       {{ kind_install_dir }}/kubectl --kubeconfig {{ argocd_kubeconfig }} create configmap argocd-tls-certs-cm \
-        -n {{ argocd_namespace }} \
-        --from-file={{ harbor_domain | default('registry.' ~ internal_domain) }}=/etc/ssl/certs/ratlab-root-ca.pem \
-        --dry-run=client -o yaml | \
-      {{ kind_install_dir }}/kubectl --kubeconfig {{ argocd_kubeconfig }} apply -f -
+        -n {{ argocd_namespace }}
     fi
+
+    # Note: Edge services (git, registry) use Let's Encrypt on 443. Do NOT pin internal CA in argocd-tls-certs-cm
+    # for these domains, or ArgoCD repo-server will reject Let's Encrypt certs with x509 unknown authority.
+    {{ kind_install_dir }}/kubectl --kubeconfig {{ argocd_kubeconfig }} -n {{ argocd_namespace }} \
+      get configmap argocd-tls-certs-cm -o json | \
+      jq 'del(.data["{{ harbor_domain | default("registry." ~ internal_domain) }}", "git.{{ internal_domain | default("ratlab.dev") }}"])' | \
+      {{ kind_install_dir }}/kubectl --kubeconfig {{ argocd_kubeconfig }} replace -f - || true
 
     if {{ kind_install_dir }}/kubectl --kubeconfig {{ argocd_kubeconfig }} get configmap argocd-tls-certs-cm -n {{ argocd_namespace }} >/dev/null 2>&1; then
       {{ kind_install_dir }}/kubectl --kubeconfig {{ argocd_kubeconfig }} -n {{ argocd_namespace }} \
         label configmap argocd-tls-certs-cm app.kubernetes.io/managed-by=Helm --overwrite
       {{ kind_install_dir }}/kubectl --kubeconfig {{ argocd_kubeconfig }} -n {{ argocd_namespace }} \
         annotate configmap argocd-tls-certs-cm meta.helm.sh/release-name=argocd meta.helm.sh/release-namespace={{ argocd_namespace }} --overwrite
+    fi
+  changed_when: false
+
+- name: Ensure ArgoCD server TLS certificate exists in secret via Ratlab Intermediate PKI
+  ansible.builtin.shell: |
+    if ! {{ kind_install_dir }}/kubectl --kubeconfig {{ argocd_kubeconfig }} get secret argocd-server-tls -n {{ argocd_namespace }} >/dev/null 2>&1; then
+      TMP_DIR=$(mktemp -d)
+      /usr/local/bin/issue-service-cert "{{ argocd_domain }}" "$TMP_DIR/tls.crt" "$TMP_DIR/tls.key"
+      {{ kind_install_dir }}/kubectl --kubeconfig {{ argocd_kubeconfig }} create secret tls argocd-server-tls \
+        -n {{ argocd_namespace }} \
+        --cert="$TMP_DIR/tls.crt" \
+        --key="$TMP_DIR/tls.key"
+      rm -rf "$TMP_DIR"
     fi
   changed_when: false
 
@@ -61,7 +78,7 @@
 
 - name: Authenticate Helm with Harbor OCI registry
   ansible.builtin.shell: |
-    echo "{{ harbor_admin_password | default('admin') }}" | {{ kind_install_dir }}/helm registry login "{{ harbor_domain | default('registry.' ~ internal_domain) }}:{{ harbor_https_port | default(8443) }}" \
+    echo "{{ harbor_admin_password | default('admin') }}" | {{ kind_install_dir }}/helm registry login "{{ harbor_domain | default('registry.' ~ internal_domain) }}" \
       --username "admin" \
       --password-stdin \
       --insecure
@@ -78,7 +95,7 @@
 - name: Deploy ArgoCD via Helm pulling from Harbor OCI library
   ansible.builtin.shell: |
     {{ kind_install_dir }}/helm upgrade --install argocd \
-      oci://{{ harbor_domain | default('registry.' ~ internal_domain) }}:{{ harbor_https_port | default(8443) }}/{{ harbor_project | default('library') }}/argo-cd \
+      oci://{{ harbor_domain | default('registry.' ~ internal_domain) }}/{{ harbor_project | default('library') }}/helm-charts/argo-cd \
       {% if argocd_helm_chart_version %}--version {{ argocd_helm_chart_version }}{% endif %} \
       --namespace {{ argocd_namespace }} \
       --values /etc/kubernetes/argocd-values.yaml \

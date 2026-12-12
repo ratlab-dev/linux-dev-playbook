@@ -2,18 +2,13 @@
 # Nginx Reverse Proxy for Ratlab Services
 # Vault uses exact cert; all other services use wildcard *.{{ internal_domain }}
 
-# 1. OpenBao (Exact Certificate)
+# 1. OpenBao
 server {
     listen 443 ssl;
     server_name {{ openbao_domain }};
 
-{% if certbot_enable | default(false) | bool %}
     ssl_certificate /etc/ssl/certs/ratlab_wildcard.crt;
     ssl_certificate_key /etc/ssl/private/ratlab_wildcard.key;
-{% else %}
-    ssl_certificate {{ openbao_tls_dir }}/vault.crt;
-    ssl_certificate_key {{ openbao_tls_dir }}/vault.key;
-{% endif %}
 
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_ciphers HIGH:!aNULL:!MD5;
@@ -37,7 +32,7 @@ server {
     }
 }
 
-# 2. Gitea (Wildcard Certificate)
+# 2. Gitea (Let's Encrypt edge, Intermediate CA backend)
 server {
     listen 443 ssl;
     server_name {{ gitea_domain | default('git.' ~ internal_domain) }};
@@ -53,7 +48,10 @@ server {
 
     location / {
         proxy_pass https://127.0.0.1:{{ gitea_http_port | default(3000) }};
-        proxy_ssl_verify off;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ratlab_ca_bundle.crt;
+        proxy_ssl_name {{ gitea_domain | default('git.' ~ internal_domain) }};
+        proxy_ssl_server_name on;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -64,10 +62,9 @@ server {
     }
 }
 
-# 3. Harbor / Container Registry (Wildcard Certificate)
+# 3. Harbor / Container Registry (Let's Encrypt edge, Intermediate CA backend)
 server {
     listen 443 ssl;
-    listen 8443 ssl;
     server_name {{ harbor_domain | default('registry.' ~ internal_domain) }} harbor.{{ internal_domain }};
 
     ssl_certificate /etc/ssl/certs/ratlab_wildcard.crt;
@@ -81,7 +78,10 @@ server {
 
     location / {
         proxy_pass https://127.0.0.1:{{ harbor_https_port | default(8444) }};
-        proxy_ssl_verify off;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ratlab_ca_bundle.crt;
+        proxy_ssl_name {{ harbor_domain | default('registry.' ~ internal_domain) }};
+        proxy_ssl_server_name on;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -96,7 +96,6 @@ server {
 # 4. Default Wildcard Fallback for all other *.{{ internal_domain }}
 server {
     listen 443 ssl default_server;
-    listen 8443 ssl default_server;
     server_name *.{{ internal_domain }};
 
     ssl_certificate /etc/ssl/certs/ratlab_wildcard.crt;

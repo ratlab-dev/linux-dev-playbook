@@ -15,6 +15,8 @@ ratlab_ports:
   gitea_ssh: 2222
   gitea_http: 3000
   kind_giant_api: 6443
+  kind_dc1_api: 6444
+  kind_dc2_api: 6445
   harbor_http: 8085         # Internal Harbor Docker HTTP
   jenkins_http: 8088        # Dedicated Jenkins controller HTTP (proxied by Nginx 443)
   openbao_vault: 8200       # OpenBao Vault UI & API (proxied by Nginx 443)
@@ -64,8 +66,9 @@ baseline_system_packages:
 # ==============================================================================
 # Tailscale Onboarding Settings
 # ==============================================================================
+tailscale_enable: true
 tailscale_auth_key: ""          # Optional pre-approved auth key (tskey-auth-...)
-tailscale_ssh: true             # Enable Tailscale SSH feature (--ssh)
+tailscale_ssh: false            # Disable Tailscale SSH feature (--ssh=false)
 tailscale_accept_routes: true
 tailscale_extra_args: ""
 
@@ -183,6 +186,13 @@ kind_version: "v0.27.0"
 kubectl_version: "v1.31.4"
 helm_version: "v3.16.4"
 metallb_version: "v0.14.9"
+metallb_enable: true
+cloud_provider_kind_enable: false
+cloud_provider_kind_version: "v0.11.1"
+istio_version: "1.29.2"
+istio_csr_version: "v0.19.1"
+cert_manager_version: "v1.21.3"
+gateway_api_version: "v1.3.0"
 vault_apps_secrets_mount: "apps/secrets"
 
 kind_clusters:
@@ -193,15 +203,61 @@ kind_clusters:
     alt_domain: "giant.k8s.ratlab.dev"
     api_port: "{{ ratlab_ports.kind_giant_api }}"
     workers: 2
+    docker_network: "kind"
     labels:
       cluster-role: "tooling"
-      application-workload: "true"
       environment: "production"
       cluster-name: "giant-cluster"
       tier: "platform"
     metallb_ip_start_offset: 200
     metallb_ip_end_offset: 230
     is_management_cluster: true
+
+  - name: "dc1"
+    role: "workload"
+    environment: "production"
+    domain: "dc1.k8s.ratlab.dev"
+    api_port: "{{ ratlab_ports.kind_dc1_api }}"
+    workers: 2
+    docker_network: "kind-dc1"
+    docker_subnet: "10.10.0.0/16"
+    docker_gateway: "10.10.0.1"
+    docker_bridge: "br-kind-dc1"
+    pod_subnet: "10.244.0.0/16"
+    service_subnet: "10.96.0.0/16"
+    istio_network: "dc1"
+    labels:
+      cluster-role: "workload"
+      application-workload: "true"
+      istio-ambient: "true"
+      topology.istio.io/network: "dc1"
+      environment: "production"
+      cluster-name: "dc1"
+      tier: "workload"
+    is_management_cluster: false
+
+  - name: "dc2"
+    role: "workload"
+    environment: "production"
+    domain: "dc2.k8s.ratlab.dev"
+    api_port: "{{ ratlab_ports.kind_dc2_api }}"
+    workers: 2
+    docker_network: "kind-dc2"
+    docker_subnet: "10.81.0.0/16"
+    docker_gateway: "10.81.0.1"
+    docker_bridge: "br-kind-dc2"
+    pod_subnet: "10.245.0.0/16"
+    service_subnet: "10.97.0.0/16"
+    istio_network: "dc2"
+    labels:
+      cluster-role: "workload"
+      application-workload: "true"
+      istio-ambient: "true"
+      topology.istio.io/network: "dc2"
+      environment: "production"
+      cluster-name: "dc2"
+      tier: "workload"
+    is_management_cluster: false
 
 # ==============================================================================
 # ArgoCD GitOps Configuration

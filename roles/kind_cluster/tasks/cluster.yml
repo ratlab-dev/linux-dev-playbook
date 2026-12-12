@@ -42,28 +42,6 @@
         group: root
         mode: '0600'
       when: not cluster_cert_stat.stat.exists
-  when: not (certbot_enable | default(false) | bool)
-
-- name: Deploy Let's Encrypt wildcard certificate for {{ current_cluster.name }}
-  block:
-    - name: Copy Let's Encrypt certificate to cluster cert path
-      ansible.builtin.copy:
-        src: /etc/ssl/certs/ratlab_wildcard.crt
-        dest: "{{ cluster_cert_path }}"
-        remote_src: true
-        owner: root
-        group: root
-        mode: '0644'
-
-    - name: Copy Let's Encrypt key to cluster key path
-      ansible.builtin.copy:
-        src: /etc/ssl/private/ratlab_wildcard.key
-        dest: "{{ cluster_key_path }}"
-        remote_src: true
-        owner: root
-        group: root
-        mode: '0600'
-  when: certbot_enable | default(false) | bool
 
 - name: Render Kind cluster configuration
   ansible.builtin.template:
@@ -72,6 +50,21 @@
     owner: root
     group: root
     mode: '0640'
+
+- name: Ensure custom Docker bridge network exists for {{ current_cluster.name }}
+  ansible.builtin.shell: |
+    if ! docker network inspect "{{ current_cluster.docker_network }}" >/dev/null 2>&1; then
+      docker network create \
+        --driver bridge \
+        --subnet "{{ current_cluster.docker_subnet }}" \
+        --gateway "{{ current_cluster.docker_gateway }}" \
+        -o "com.docker.network.bridge.name={{ current_cluster.docker_bridge }}" \
+        "{{ current_cluster.docker_network }}"
+    fi
+  when:
+    - current_cluster.docker_network is defined
+    - current_cluster.docker_subnet is defined
+  changed_when: false
 
 - name: Check if Kind cluster {{ current_cluster.name }} exists
   ansible.builtin.command: "{{ kind_install_dir }}/kind get clusters"
@@ -84,6 +77,8 @@
     --name {{ current_cluster.name }}
     --config {{ kind_config_dir }}/{{ current_cluster.name }}.yaml
     --kubeconfig {{ cluster_kubeconfig }}
+  environment:
+    KIND_EXPERIMENTAL_DOCKER_NETWORK: "{{ current_cluster.docker_network | default('kind') }}"
   when: current_cluster.name not in existing_clusters.stdout_lines
   changed_when: true
 
@@ -374,4 +369,6 @@
         reload-jcasc-configuration
       failed_when: false
       changed_when: true
-  when: jenkins_enable | default(true) | bool
+  when:
+    - jenkins_enable | default(true) | bool
+    - current_cluster.is_management_cluster | default(false) | bool

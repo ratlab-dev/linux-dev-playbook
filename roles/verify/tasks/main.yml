@@ -43,6 +43,7 @@
     timeout: 5
   register: gitea_health_result
   failed_when: false
+  when: gitea_enable | default(true) | bool
 
 - name: Test Harbor registry HTTPS ping endpoint
   ansible.builtin.uri:
@@ -142,6 +143,7 @@
     timeout: 5
   register: gitea_auth_result
   failed_when: false
+  when: gitea_enable | default(true) | bool
 
 - name: Test Harbor admin authentication (admin:admin)
   ansible.builtin.uri:
@@ -193,8 +195,8 @@
       - "DNS Resolution:     {{ 'PASS' if (dns_test_results.results | map(attribute='rc') | max) == 0 else 'CHECK CONFIG' }}"
       - "Docker Engine:      {{ 'PASS' if docker_test_result.rc == 0 else 'FAIL' }}"
       - "OpenBao (Vault):    {{ 'ONLINE (HTTP ' ~ openbao_health_result.status ~ ')' if openbao_health_result.status is defined else 'OFFLINE' }}"
-      - "Gitea (Git):        {{ 'ONLINE' if gitea_health_result.status == 200 else 'STARTING / OFFLINE' }}"
-      - "Jenkins (CI & OIDC): {{ 'ONLINE (OIDC active)' if (jenkins_health_result.status | default(0)) == 200 else 'STARTING / OFFLINE' }}"
+      - "Gitea (Git):        {{ 'DISABLED' if not (gitea_enable | default(true) | bool) else ('ONLINE' if (gitea_health_result.status | default(0)) == 200 else 'STARTING / OFFLINE') }}"
+      - "Jenkins (CI & OIDC): {{ 'DISABLED' if not (jenkins_enable | default(true) | bool) else ('ONLINE (OIDC active)' if (jenkins_health_result.status | default(0)) == 200 else 'STARTING / OFFLINE') }}"
       - "Harbor (Registry):  {{ 'ONLINE' if harbor_health_result.status == 200 else 'STARTING / OFFLINE' }}"
       - "Kind Clusters:      {{ 'ONLINE (' ~ (kind_clusters | default([]) | length) ~ ' clusters ready)' if (k8s_clusters_status.results | default([]) | map(attribute='rc') | select('ne', 0) | list | length == 0) else 'DEGRADED / CHECK' }}"
       - "Jenkins K8s Agent:  {{ 'READY (ServiceAccount found)' if (jenkins_k8s_sa_check.rc | default(1)) == 0 else 'NOT CONFIGURED' }}"

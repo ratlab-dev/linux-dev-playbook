@@ -147,7 +147,7 @@ openbao_pki_excluded_domains:
 # ==============================================================================
 # Gitea Configuration
 # ==============================================================================
-gitea_enable: true
+gitea_enable: false
 gitea_version: "1.22.6"
 gitea_domain: "gitea.ratlab.dev"
 gitea_http_port: "{{ ratlab_ports.gitea_http }}"
@@ -159,7 +159,7 @@ gitea_custom: "/etc/gitea"
 # ==============================================================================
 # Jenkins CI Controller & Kubernetes Ephemeral Agents Configuration
 # ==============================================================================
-jenkins_enable: true
+jenkins_enable: false
 jenkins_version: "2.580.1"
 jenkins_domain: "jenkins.ratlab.dev"
 jenkins_http_port: "{{ ratlab_ports.jenkins_http }}"

@@ -56,7 +56,7 @@
 - name: Publish generic-app Helm chart to Harbor OCI registry
   ansible.builtin.shell: |
     set -e
-    CHART_DIR="/tmp/gitea_seed/app-helm-charts/generic-app"
+    CHART_DIR="/tmp/gitlab_seed/app-helm-charts/generic-app"
     if [ -d "$CHART_DIR" ]; then
       TMP_PKG_DIR="/tmp/helm-pkg-generic-app"
       rm -rf "$TMP_PKG_DIR"
@@ -73,7 +73,7 @@
 - name: Build and push initial commit-echoer scratch image to Harbor
   ansible.builtin.shell: |
     set -e
-    SRC_DIR="/tmp/gitea_seed/commit-echoer"
+    SRC_DIR="/tmp/gitlab_seed/commit-echoer"
     if [ -d "$SRC_DIR" ]; then
       cd "$SRC_DIR"
       GIT_HASH=$(git rev-parse --short HEAD 2>/dev/null || echo "initial")

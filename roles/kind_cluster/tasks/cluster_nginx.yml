@@ -74,7 +74,7 @@
             docker exec "${node}" systemctl restart containerd >/dev/null 2>&1 || true
           fi
           docker exec "${node}" sh -c '
-            HOSTS_LINE="{{ tailscale_node_ip }} {{ harbor_domain | default("registry." ~ internal_domain) }} {{ gitea_domain | default("git." ~ internal_domain) }} {{ jenkins_domain | default("jenkins." ~ internal_domain) }}"
+            HOSTS_LINE="{{ tailscale_node_ip }} {{ harbor_domain | default("registry." ~ internal_domain) }} {{ gitlab_domain | default("git." ~ internal_domain) }}"
             grep -qF "{{ harbor_domain | default("registry." ~ internal_domain) }}" /etc/hosts || echo "${HOSTS_LINE}" >> /etc/hosts
           '
         done

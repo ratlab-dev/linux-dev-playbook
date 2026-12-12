@@ -20,7 +20,6 @@ gitlab_runner_dir: "/opt/gitlab-runner"
 gitlab_runner_data_dir: "/var/lib/gitlab-runner"
 gitlab_seed_repos:
   - commit-echoer
-  - jenkins-shared-library
   - app-helm-charts
   - kargo-config
   - gitops

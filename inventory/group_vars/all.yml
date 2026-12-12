@@ -12,18 +12,14 @@ ratlab_ports:
   dns: 53
   nginx_https: 443
   nginx_https_alt: 8443     # Nginx reverse proxy alt-port (routes registry)
-  gitea_ssh: 2223
-  gitea_http: 3000
   kind_giant_api: 6443
   kind_dc1_api: 6444
   kind_dc2_api: 6445
   harbor_http: 8085         # Internal Harbor Docker HTTP
-  jenkins_http: 8088        # Dedicated Jenkins controller HTTP (proxied by Nginx 443)
   openbao_vault: 8200       # OpenBao Vault UI & API (proxied by Nginx 443)
   harbor_https: 8444        # Internal Harbor Docker HTTPS (proxied by Nginx 443/8443)
   gitlab_http: 8089         # Internal GitLab CE HTTP (proxied by Nginx 443)
   gitlab_ssh: 2222          # GitLab CE Git-over-SSH port
-  jenkins_jnlp: 50000       # Jenkins inbound agent JNLP port
 
 # ==============================================================================
 # Baseline Settings (Local execution on laptop via bootstrap.sh)
@@ -86,10 +82,6 @@ dns_custom_records:
     ip: "{{ tailscale_node_ip | default(ansible_default_ipv4.address) }}"
   - name: "git.ratlab.dev"
     ip: "{{ tailscale_node_ip | default(ansible_default_ipv4.address) }}"
-  - name: "gitea.ratlab.dev"
-    ip: "{{ tailscale_node_ip | default(ansible_default_ipv4.address) }}"
-  - name: "jenkins.ratlab.dev"
-    ip: "{{ tailscale_node_ip | default(ansible_default_ipv4.address) }}"
   - name: "registry.ratlab.dev"
     ip: "{{ tailscale_node_ip | default(ansible_default_ipv4.address) }}"
   - name: "harbor.ratlab.dev"
@@ -143,35 +135,6 @@ openbao_pki_allowed_domains:
   - "ratl"
 openbao_pki_excluded_domains:
   - "vault.ratlab.dev"
-
-# ==============================================================================
-# Gitea Configuration
-# ==============================================================================
-gitea_enable: false
-gitea_version: "1.22.6"
-gitea_domain: "gitea.ratlab.dev"
-gitea_http_port: "{{ ratlab_ports.gitea_http }}"
-gitea_ssh_port: "{{ ratlab_ports.gitea_ssh }}"
-gitea_user: "git"
-gitea_home: "/var/lib/gitea"
-gitea_custom: "/etc/gitea"
-
-# ==============================================================================
-# Jenkins CI Controller & Kubernetes Ephemeral Agents Configuration
-# ==============================================================================
-jenkins_enable: false
-jenkins_version: "2.580.1"
-jenkins_domain: "jenkins.ratlab.dev"
-jenkins_http_port: "{{ ratlab_ports.jenkins_http }}"
-jenkins_jnlp_port: "{{ ratlab_ports.jenkins_jnlp }}"
-jenkins_user: "jenkins"
-jenkins_group: "jenkins"
-jenkins_home: "/var/lib/jenkins"
-jenkins_admin_user: "admin"
-jenkins_admin_password: "admin"
-jenkins_agent_namespace: "jenkins-agents"
-jenkins_agent_service_account: "jenkins-agent"
-jenkins_k8s_cloud_name: "giant-cluster"
 
 # ==============================================================================
 # GitLab CE & GitLab CI Configuration

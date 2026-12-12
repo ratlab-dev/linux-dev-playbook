@@ -19,9 +19,9 @@ services:
         nginx['proxy_set_headers'] = {
           "X-Forwarded-Proto" => "https",
           "X-Forwarded-Ssl" => "on",
-          "Host" => "$http_host",
-          "X-Real-IP" => "$remote_addr",
-          "X-Forwarded-For" => "$proxy_add_x_forwarded_for"
+          "Host" => "$$http_host",
+          "X-Real-IP" => "$$remote_addr",
+          "X-Forwarded-For" => "$$proxy_add_x_forwarded_for"
         }
 
         # Tuned memory footprint for single devbox alongside Kind clusters

@@ -130,7 +130,7 @@
 
 - name: Sync local repo contents to /tmp/gitlab_seed staging directories
   ansible.posix.synchronize:
-    src: "{{ playbook_dir }}/../files/gitea_repos/{{ item }}/"
+    src: "{{ playbook_dir }}/../files/gitlab_repos/{{ item }}/"
     dest: "/tmp/gitlab_seed/{{ item }}/"
     delete: true
     owner: false

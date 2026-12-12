@@ -1,5 +1,5 @@
 ---
-# Fast-path playbook: push local gitops/ and files/gitea_repos/ changes to GitLab
+# Fast-path playbook: push local gitops/ and files/gitlab_repos/ changes to GitLab
 # without running host, Harbor, Kind, Nginx, or Helm deploy tasks.
 #
 # Usage:

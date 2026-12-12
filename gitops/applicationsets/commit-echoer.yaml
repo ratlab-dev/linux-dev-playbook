@@ -9,16 +9,16 @@ metadata:
 spec:
   project: default
   sources:
-    # 1. Generic application Helm chart from Harbor OCI registry (pushed by Jenkins)
+    # 1. Generic application Helm chart from Harbor OCI registry (pushed by GitLab CI)
     - repoURL: registry.ratlab.dev/library/helm-charts
       chart: generic-app
-      targetRevision: 0.1.0
+      targetRevision: 0.1.1
       helm:
         valueFiles:
           - $values/apps/commit-echoer/values.yaml
           - $values/apps/commit-echoer/images.yaml
     # 2. Values & Images source from GitOps repository
-    - repoURL: https://git.ratlab.dev/admin/gitops.git
+    - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
       targetRevision: HEAD
       ref: values
   destination:

@@ -1,4 +1,4 @@
-.PHONY: provision host platform clusters mesh gitops-sync harbor-sync k8s-coredns k8s-vault k8s-proxy verify syntax-check
+.PHONY: provision host platform clusters mesh gitops-sync harbor-sync k8s-coredns k8s-vault k8s-proxy gitlab gitlab-proxy verify syntax-check
 
 ANSIBLE_PLAYBOOK ?= ansible-playbook
 
@@ -8,7 +8,7 @@ provision: ## Full from-scratch idempotent provisioning
 host: ## Layer 1: baseline, tailscale, dns, certbot, docker
 	$(ANSIBLE_PLAYBOOK) playbooks/01-host.yml
 
-platform: ## Layer 2: openbao, gitea, jenkins, harbor
+platform: ## Layer 2: openbao, harbor, gitlab
 	$(ANSIBLE_PLAYBOOK) playbooks/02-platform.yml
 
 clusters: ## Layer 3: kind clusters, networks, coredns, vault trust, nginx
@@ -17,7 +17,7 @@ clusters: ## Layer 3: kind clusters, networks, coredns, vault trust, nginx
 mesh: ## Layer 4: argocd, kargo, verify
 	$(ANSIBLE_PLAYBOOK) playbooks/04-mesh-gitops.yml
 
-gitops-sync: ## Fast path: push gitops/ and kargo-config/ to Gitea only
+gitops-sync: ## Fast path: push gitops/ and kargo-config/ to GitLab only
 	$(ANSIBLE_PLAYBOOK) playbooks/gitops-sync.yml
 
 harbor-sync: ## Fast path: mirror missing Helm charts/images to Harbor only
@@ -31,6 +31,15 @@ k8s-vault: ## Fast path: reconcile OpenBao Kubernetes auth and PKI roles only
 
 k8s-proxy: ## Fast path: reconcile Nginx reverse proxy for Kind APIs only
 	$(ANSIBLE_PLAYBOOK) playbooks/03-clusters.yml --tags kind_proxy
+
+gitlab: ## Fast path: deploy/update GitLab CE container and Nginx proxy
+	$(ANSIBLE_PLAYBOOK) playbooks/02-platform.yml --tags gitlab
+
+gitlab-proxy: ## Fast path: reconcile GitLab Nginx reverse proxy and DNS only
+	$(ANSIBLE_PLAYBOOK) playbooks/02-platform.yml --tags gitlab_proxy
+
+gitlab-runner: ## Fast path: deploy and register Docker-based GitLab Runner
+	$(ANSIBLE_PLAYBOOK) playbooks/02-platform.yml --tags gitlab_runner
 
 verify: ## Run verification role only
 	$(ANSIBLE_PLAYBOOK) playbooks/04-mesh-gitops.yml --tags verify

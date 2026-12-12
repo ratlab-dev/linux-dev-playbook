@@ -1,24 +1,24 @@
 ---
-# Fast-path playbook: push local gitops/ and files/gitea_repos/ changes to Gitea
+# Fast-path playbook: push local gitops/ and files/gitea_repos/ changes to GitLab
 # without running host, Harbor, Kind, Nginx, or Helm deploy tasks.
 #
 # Usage:
 #   ansible-playbook playbooks/gitops-sync.yml
 #   ansible-playbook playbooks/gitops-sync.yml --tags argocd_repo
-#   ansible-playbook playbooks/gitops-sync.yml --tags gitea_seed
-- name: Sync GitOps and Gitea seed repositories
+#   ansible-playbook playbooks/gitops-sync.yml --tags gitlab_seed
+- name: Sync GitOps and GitLab seed repositories
   hosts: devbox
   become: true
   gather_facts: false
   vars_files:
     - ../inventory/group_vars/all.yml
-    - ../roles/gitea/defaults/main.yml
+    - ../roles/gitlab/defaults/main.yml
     - ../roles/argocd/defaults/main.yml
   tasks:
-    - name: Sync gitops/ repository to Gitea
+    - name: Sync gitops/ repository to GitLab
       ansible.builtin.import_tasks: ../roles/argocd/tasks/gitops_repo.yml
       tags: [argocd_repo, gitops]
 
-    - name: Sync kargo-config and seed repositories to Gitea
-      ansible.builtin.import_tasks: ../roles/gitea/tasks/seed_repos.yml
-      tags: [gitea_seed, gitops]
+    - name: Sync kargo-config and seed repositories to GitLab
+      ansible.builtin.import_tasks: ../roles/gitlab/tasks/seed_repos.yml
+      tags: [gitlab_seed, gitea_seed, gitops]

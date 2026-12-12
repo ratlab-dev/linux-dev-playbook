@@ -1,5 +1,6 @@
 profile: ambient
 pilot:
+  autoscaleEnabled: false
   env:
     ENABLE_CA_SERVER: "false"
     AMBIENT_ENABLE_MULTI_NETWORK: "true"

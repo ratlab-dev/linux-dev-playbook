@@ -15,7 +15,7 @@ spec:
       steps:
         - uses: git-clone
           config:
-            repoURL: https://git.ratlab.dev/admin/gitops.git
+            repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
             checkout:
               - branch: main
                 path: ./src
@@ -108,33 +108,33 @@ spec:
             apps:
               - name: dc1-istio-cni
                 sources:
-                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                  - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
                     desiredRevision: '${{ outputs.commit.commit }}'
               - name: dc2-istio-cni
                 sources:
-                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                  - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
                     desiredRevision: '${{ outputs.commit.commit }}'
               - name: dc1-istiod
                 sources:
-                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                  - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
                     desiredRevision: '${{ outputs.commit.commit }}'
               - name: dc2-istiod
                 sources:
-                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                  - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
                     desiredRevision: '${{ outputs.commit.commit }}'
               - name: dc1-istio-ztunnel
                 sources:
-                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                  - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
                     desiredRevision: '${{ outputs.commit.commit }}'
               - name: dc2-istio-ztunnel
                 sources:
-                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                  - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
                     desiredRevision: '${{ outputs.commit.commit }}'
               - name: dc1-istio-csr
                 sources:
-                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                  - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
                     desiredRevision: '${{ outputs.commit.commit }}'
               - name: dc2-istio-csr
                 sources:
-                  - repoURL: https://git.ratlab.dev/admin/gitops.git
+                  - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
                     desiredRevision: '${{ outputs.commit.commit }}'

@@ -23,7 +23,7 @@ spec:
           helm:
             valueFiles:
               - $values/apps/istio/base/values.yaml
-        - repoURL: https://git.ratlab.dev/admin/gitops.git
+        - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
           targetRevision: HEAD
           ref: values
       destination:

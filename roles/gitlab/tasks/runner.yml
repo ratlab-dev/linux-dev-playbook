@@ -1,0 +1,117 @@
+---
+# Tasks for deploying and auto-registering a Docker-based GitLab Runner on the host
+
+- name: Ensure GitLab CI JWT and job token signing keys are configured
+  ansible.builtin.shell: |
+    docker exec {{ gitlab_container_name }} gitlab-rails runner "
+      s = ApplicationSetting.current
+      updates = {}
+      updates[:ci_jwt_signing_key] = OpenSSL::PKey::RSA.new(2048).to_pem if s.ci_jwt_signing_key.blank?
+      updates[:ci_job_token_signing_key] = OpenSSL::PKey::RSA.new(2048).to_pem if s.ci_job_token_signing_key.blank?
+      if updates.any?
+        s.update!(updates)
+        Gitlab::CurrentSettings.expire_current_application_settings
+        puts 'SET_CI_KEYS'
+      else
+        puts 'CI_KEYS_OK'
+      end
+    " | grep -E '^(SET_CI_KEYS|CI_KEYS_OK)$'
+  args:
+    executable: /bin/bash
+  register: gitlab_ci_jwt_key_result
+  changed_when: "'SET_CI_KEYS' in gitlab_ci_jwt_key_result.stdout"
+
+- name: Reload GitLab Puma after setting CI signing keys
+  ansible.builtin.command: docker exec {{ gitlab_container_name }} gitlab-ctl hup puma
+  when: "'SET_CI_KEYS' in gitlab_ci_jwt_key_result.stdout"
+  changed_when: true
+
+- name: Ensure GitLab Runner directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop:
+    - "{{ gitlab_runner_dir }}"
+    - "{{ gitlab_runner_data_dir }}/config"
+
+- name: Deploy GitLab Runner docker-compose.yml
+  ansible.builtin.template:
+    src: runner-compose.yml.j2
+    dest: "{{ gitlab_runner_dir }}/docker-compose.yml"
+    owner: root
+    group: root
+    mode: '0640'
+
+- name: Ensure GitLab Runner container is running
+  ansible.builtin.command: docker compose -f {{ gitlab_runner_dir }}/docker-compose.yml up -d
+  register: gitlab_runner_up
+  changed_when: "'Started' in gitlab_runner_up.stderr or 'Created' in gitlab_runner_up.stderr or 'Recreated' in gitlab_runner_up.stderr"
+
+- name: Check if GitLab Runner is already registered
+  ansible.builtin.stat:
+    path: "{{ gitlab_runner_data_dir }}/config/config.toml"
+  register: gitlab_runner_config_stat
+
+- name: Check if config.toml contains a registered runner
+  ansible.builtin.command: grep -q '\[\[runners\]\]' {{ gitlab_runner_data_dir }}/config/config.toml
+  register: gitlab_runner_registered_check
+  changed_when: false
+  failed_when: false
+  when: gitlab_runner_config_stat.stat.exists
+
+- name: Register instance-level Docker GitLab Runner via modern runner auth token API
+  block:
+    - name: Create temporary admin PAT for runner registration
+      ansible.builtin.shell: |
+        docker exec {{ gitlab_container_name }} gitlab-rails runner "
+          u = User.find_by!(username: '{{ gitlab_admin_user }}')
+          t = u.personal_access_tokens.find_by(name: 'ansible-runner-reg')
+          t.destroy if t
+          token = u.personal_access_tokens.create!(
+            name: 'ansible-runner-reg',
+            scopes: ['api'],
+            expires_at: 1.day.from_now
+          )
+          puts 'REG_PAT:' + token.token
+        " | grep '^REG_PAT:' | sed 's/^REG_PAT://'
+      args:
+        executable: /bin/bash
+      register: gitlab_reg_pat_raw
+      no_log: true
+      changed_when: false
+
+    - name: Create instance-level runner token via GitLab API
+      ansible.builtin.shell: |
+        set -euo pipefail
+        curl -fsSk -X POST \
+          -H "PRIVATE-TOKEN: {{ gitlab_reg_pat_raw.stdout | trim }}" \
+          -H "Content-Type: application/json" \
+          -d '{"runner_type":"instance_type","description":"devbox-docker-runner","tag_list":"docker,ratlab","run_untagged":true}' \
+          "https://{{ gitlab_domain }}/api/v4/user/runners" | jq -r '.token'
+      args:
+        executable: /bin/bash
+      register: gitlab_runner_token_raw
+      no_log: true
+      changed_when: true
+
+    - name: Register runner inside gitlab-runner container
+      ansible.builtin.command: >-
+        docker exec {{ gitlab_runner_container_name }} gitlab-runner register
+        --non-interactive
+        --url "https://{{ gitlab_domain }}"
+        --token "{{ gitlab_runner_token_raw.stdout | trim }}"
+        --executor "docker"
+        --docker-image "docker:27-cli"
+        --docker-volumes "/var/run/docker.sock:/var/run/docker.sock"
+        --docker-volumes "/etc/ssl/certs/ratlab_ca_bundle.crt:/etc/ssl/certs/ratlab_ca_bundle.crt:ro"
+      no_log: true
+      changed_when: true
+
+    - name: Restart gitlab-runner container to ensure config is loaded
+      ansible.builtin.command: docker restart {{ gitlab_runner_container_name }}
+      changed_when: true
+  when:
+    - (gitlab_runner_registered_check.rc | default(1)) != 0

@@ -14,6 +14,8 @@
     src: "{{ playbook_dir }}/../gitops/"
     dest: /tmp/gitops-init/
     delete: true
+    owner: false
+    group: false
     rsync_opts:
       - "--exclude=.git"
 
@@ -46,30 +48,62 @@
     rm -f /tmp/gitops-init/applicationsets/metallb-engine.yaml /tmp/gitops-init/applicationsets/metallb-config.yaml
     {% endif %}
 
-    # Ensure Harbor OCI registry URL and Gitea URL in manifests match variables
+    # Ensure Harbor OCI registry URL and GitLab URL in manifests match variables
     HARBOR_REGISTRY="{{ harbor_domain | default('registry.' ~ internal_domain) }}"
-    GITEA_URL="https://git.{{ internal_domain | default('ratlab.dev') }}/admin/{{ argocd_gitops_repo_name | default('gitops') }}.git"
+    GIT_URL="https://{{ gitlab_domain | default('git.' ~ internal_domain) }}/{{ gitlab_group | default('ratlab-dev') }}/{{ argocd_gitops_repo_name | default('gitops') }}.git"
 
     find /tmp/gitops-init -type f \( -name "*.yaml" -o -name "*.yml" \) -exec sed -i \
       -e "s|registry\.ratlab\.dev:8443/library|${HARBOR_REGISTRY}/library|g" \
       -e "s|registry\.ratlab\.dev:8443|${HARBOR_REGISTRY}|g" \
-      -e "s|https://git\.ratlab\.dev:3000/admin/gitops\.git|${GITEA_URL}|g" \
-      -e "s|https://git\.{{ internal_domain | default('ratlab.dev') }}:3000/admin/gitops\.git|${GITEA_URL}|g" {} +
+      -e "s|https://git\.ratlab\.dev:3000/admin/gitops\.git|${GIT_URL}|g" \
+      -e "s|https://git\.ratlab\.dev/admin/gitops\.git|${GIT_URL}|g" \
+      -e "s|https://git\.{{ internal_domain | default('ratlab.dev') }}:3000/admin/gitops\.git|${GIT_URL}|g" {} +
   changed_when: false
 
-- name: Ensure Gitea repository {{ argocd_gitops_repo_name }} exists
+- name: Ensure GitLab repository {{ argocd_gitops_repo_name }} exists and obtain push PAT
   ansible.builtin.shell: |
-    REPO_CHECK=$(curl -sk -u admin:admin -o /dev/null -w "%{http_code}" https://127.0.0.1:{{ gitea_http_port | default(3000) }}/api/v1/repos/admin/{{ argocd_gitops_repo_name }})
-    if [ "$REPO_CHECK" = "404" ]; then
-      curl -sk -u admin:admin -X POST https://127.0.0.1:{{ gitea_http_port | default(3000) }}/api/v1/user/repos \
-        -H "Content-Type: application/json" \
-        -d '{"name":"{{ argocd_gitops_repo_name }}","private":false,"auto_init":false}'
+    set -euo pipefail
+    docker exec {{ gitlab_container_name | default('gitlab-ce') }} gitlab-rails runner "
+      u = User.find_by!(username: '{{ gitlab_admin_user | default('gitlab_admin') }}')
+      t = u.personal_access_tokens.find_by(name: 'ansible-gitops-sync')
+      t.destroy if t
+      token = u.personal_access_tokens.create!(
+        name: 'ansible-gitops-sync',
+        scopes: ['api', 'write_repository', 'read_repository'],
+        expires_at: 30.days.from_now
+      )
+      puts 'GITOPS_TOKEN:' + token.token
+    " | grep '^GITOPS_TOKEN:' | sed 's/^GITOPS_TOKEN://'
+  args:
+    executable: /bin/bash
+  register: gitlab_gitops_pat_raw
+  no_log: true
+  changed_when: false
+  when: gitlab_enable | default(true) | bool
+
+- name: Ensure GitLab project {{ gitlab_group | default('ratlab-dev') }}/{{ argocd_gitops_repo_name }} exists
+  ansible.builtin.shell: |
+    set -euo pipefail
+    PAT="{{ gitlab_gitops_pat_raw.stdout | trim }}"
+    GROUP="{{ gitlab_group | default('ratlab-dev') }}"
+    REPO="{{ argocd_gitops_repo_name }}"
+    CODE=$(curl -sk -o /dev/null -w "%{http_code}" -H "PRIVATE-TOKEN: ${PAT}" "https://{{ gitlab_domain | default('git.' ~ internal_domain) }}/api/v4/projects/${GROUP}%2F${REPO}")
+    if [ "$CODE" = "404" ]; then
+      GROUP_ID=$(curl -fsSk -H "PRIVATE-TOKEN: ${PAT}" "https://{{ gitlab_domain | default('git.' ~ internal_domain) }}/api/v4/groups/${GROUP}" | jq -r '.id')
+      curl -fsSk -X POST -H "PRIVATE-TOKEN: ${PAT}" -H "Content-Type: application/json" \
+        -d "{\"name\":\"${REPO}\",\"path\":\"${REPO}\",\"namespace_id\":${GROUP_ID},\"visibility\":\"public\",\"default_branch\":\"main\",\"initialize_with_readme\":false}" \
+        "https://{{ gitlab_domain | default('git.' ~ internal_domain) }}/api/v4/projects" >/dev/null
     fi
+  args:
+    executable: /bin/bash
   changed_when: false
+  when: gitlab_enable | default(true) | bool
 
-- name: Initialize Git repository in /tmp/gitops-init and push to Gitea
+- name: Initialize Git repository in /tmp/gitops-init and push to GitLab
   ansible.builtin.shell: |
+    set -euo pipefail
     cd /tmp/gitops-init
+    git config --global --add safe.directory /tmp/gitops-init || true
     if [ ! -d .git ]; then
       git init -b main
     fi
@@ -83,6 +117,10 @@
     fi
 
     git remote remove origin 2>/dev/null || true
-    git remote add origin https://admin:admin@127.0.0.1:{{ gitea_http_port | default(3000) }}/admin/{{ argocd_gitops_repo_name }}.git
+    git remote add origin "https://oauth2:{{ gitlab_gitops_pat_raw.stdout | trim }}@{{ gitlab_domain | default('git.' ~ internal_domain) }}/{{ gitlab_group | default('ratlab-dev') }}/{{ argocd_gitops_repo_name }}.git"
     git push -f -u origin main
+  args:
+    executable: /bin/bash
+  no_log: true
   changed_when: true
+  when: gitlab_enable | default(true) | bool

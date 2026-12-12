@@ -1,0 +1,19 @@
+---
+# Main entrypoint for role: gitlab
+
+- name: Deploy GitLab CE via Docker Compose
+  ansible.builtin.import_tasks: install.yml
+  tags: [gitlab, gitlab_install]
+
+- name: Expose GitLab CE via Nginx reverse proxy and DNS
+  ansible.builtin.import_tasks: nginx_proxy.yml
+  tags: [gitlab, gitlab_proxy]
+
+- name: Configure admin user and seed repositories in GitLab
+  ansible.builtin.import_tasks: seed_repos.yml
+  tags: [gitlab, gitlab_seed]
+
+- name: Deploy and register Docker-based GitLab Runner
+  ansible.builtin.import_tasks: runner.yml
+  when: gitlab_runner_enable | default(true) | bool
+  tags: [gitlab, gitlab_runner]

@@ -25,7 +25,7 @@ spec:
             valueFiles:
               - $values/apps/istio/cni/values.yaml
               - $values/apps/istio/cni/images.yaml
-        - repoURL: https://git.ratlab.dev/admin/gitops.git
+        - repoURL: https://git.ratlab.dev/ratlab-dev/gitops.git
           targetRevision: HEAD
           ref: values
       destination:

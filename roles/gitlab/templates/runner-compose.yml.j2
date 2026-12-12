@@ -1,0 +1,9 @@
+services:
+  gitlab-runner:
+    image: gitlab/gitlab-runner:{{ gitlab_runner_version }}
+    container_name: {{ gitlab_runner_container_name }}
+    restart: unless-stopped
+    volumes:
+      - "{{ gitlab_runner_data_dir }}/config:/etc/gitlab-runner"
+      - "/var/run/docker.sock:/var/run/docker.sock"
+      - "/etc/ssl/certs/ratlab_ca_bundle.crt:/etc/gitlab-runner/certs/ca.crt:ro"

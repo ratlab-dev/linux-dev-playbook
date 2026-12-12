@@ -13,6 +13,11 @@ gitlab_admin_user: "gitlab_admin"
 gitlab_admin_password: "admin"
 gitlab_group: "ratlab-dev"
 gitlab_container_name: "gitlab-ce"
+gitlab_runner_enable: true
+gitlab_runner_version: "v17.11.0"
+gitlab_runner_container_name: "gitlab-runner"
+gitlab_runner_dir: "/opt/gitlab-runner"
+gitlab_runner_data_dir: "/var/lib/gitlab-runner"
 gitlab_seed_repos:
   - commit-echoer
   - jenkins-shared-library

@@ -38,6 +38,9 @@ gitlab: ## Fast path: deploy/update GitLab CE container and Nginx proxy
 gitlab-proxy: ## Fast path: reconcile GitLab Nginx reverse proxy and DNS only
 	$(ANSIBLE_PLAYBOOK) playbooks/02-platform.yml --tags gitlab_proxy
 
+gitlab-runner: ## Fast path: deploy and register Docker-based GitLab Runner
+	$(ANSIBLE_PLAYBOOK) playbooks/02-platform.yml --tags gitlab_runner
+
 verify: ## Run verification role only
 	$(ANSIBLE_PLAYBOOK) playbooks/04-mesh-gitops.yml --tags verify
 

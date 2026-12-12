@@ -31,13 +31,13 @@
     - "app-helm-charts"
     - "kargo-config"
 
-- name: Copy repository contents to staging directories
-  ansible.builtin.copy:
+- name: Sync repository contents to staging directories
+  ansible.posix.synchronize:
     src: "{{ playbook_dir }}/../files/gitea_repos/{{ item }}/"
     dest: "/tmp/gitea_seed/{{ item }}/"
-    owner: root
-    group: root
-    mode: '0644'
+    delete: true
+    rsync_opts:
+      - "--exclude=.git"
   loop:
     - "commit-echoer"
     - "jenkins-shared-library"

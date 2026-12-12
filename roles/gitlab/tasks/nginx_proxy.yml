@@ -42,12 +42,14 @@
   ansible.builtin.copy:
     dest: /etc/dnsmasq.hosts.d/gitlab.hosts
     content: |
+      {% for dom in [gitlab_domain, (gitlab_alt_domain | default(''))] | select | unique %}
       {% if tailscale_node_ip is defined and tailscale_node_ip | length > 0 %}
-      {{ tailscale_node_ip }} {{ gitlab_domain }}
+      {{ tailscale_node_ip }} {{ dom }}
       {% endif %}
       {% if (ansible_default_ipv4 | default({})).address is defined and ansible_default_ipv4.address != (tailscale_node_ip | default('')) %}
-      {{ ansible_default_ipv4.address }} {{ gitlab_domain }}
+      {{ ansible_default_ipv4.address }} {{ dom }}
       {% endif %}
+      {% endfor %}
     owner: root
     group: root
     mode: '0644'
@@ -55,7 +57,7 @@
 - name: Ensure GitLab domain is resolved locally in /etc/hosts
   ansible.builtin.lineinfile:
     path: /etc/hosts
-    line: "127.0.0.1 {{ gitlab_domain }}"
+    line: "127.0.0.1 {{ gitlab_domain }}{% if gitlab_alt_domain is defined and gitlab_alt_domain != gitlab_domain %} {{ gitlab_alt_domain }}{% endif %}"
     state: present
 
 - name: Flush handlers to reload Nginx immediately

@@ -14,6 +14,8 @@
     src: "{{ playbook_dir }}/../gitops/"
     dest: /tmp/gitops-init/
     delete: true
+    owner: false
+    group: false
     rsync_opts:
       - "--exclude=.git"
 
@@ -46,15 +48,16 @@
     rm -f /tmp/gitops-init/applicationsets/metallb-engine.yaml /tmp/gitops-init/applicationsets/metallb-config.yaml
     {% endif %}
 
-    # Ensure Harbor OCI registry URL and Gitea URL in manifests match variables
+    # Ensure Harbor OCI registry URL and GitLab URL in manifests match variables
     HARBOR_REGISTRY="{{ harbor_domain | default('registry.' ~ internal_domain) }}"
-    GITEA_URL="https://git.{{ internal_domain | default('ratlab.dev') }}/admin/{{ argocd_gitops_repo_name | default('gitops') }}.git"
+    GIT_URL="https://{{ gitlab_domain | default('git.' ~ internal_domain) }}/{{ gitlab_group | default('ratlab-dev') }}/{{ argocd_gitops_repo_name | default('gitops') }}.git"
 
     find /tmp/gitops-init -type f \( -name "*.yaml" -o -name "*.yml" \) -exec sed -i \
       -e "s|registry\.ratlab\.dev:8443/library|${HARBOR_REGISTRY}/library|g" \
       -e "s|registry\.ratlab\.dev:8443|${HARBOR_REGISTRY}|g" \
-      -e "s|https://git\.ratlab\.dev:3000/admin/gitops\.git|${GITEA_URL}|g" \
-      -e "s|https://git\.{{ internal_domain | default('ratlab.dev') }}:3000/admin/gitops\.git|${GITEA_URL}|g" {} +
+      -e "s|https://git\.ratlab\.dev:3000/admin/gitops\.git|${GIT_URL}|g" \
+      -e "s|https://git\.ratlab\.dev/admin/gitops\.git|${GIT_URL}|g" \
+      -e "s|https://git\.{{ internal_domain | default('ratlab.dev') }}:3000/admin/gitops\.git|${GIT_URL}|g" {} +
   changed_when: false
 
 - name: Ensure Gitea repository {{ argocd_gitops_repo_name }} exists
@@ -70,6 +73,7 @@
 - name: Initialize Git repository in /tmp/gitops-init and push to Gitea
   ansible.builtin.shell: |
     cd /tmp/gitops-init
+    git config --global --add safe.directory /tmp/gitops-init || true
     if [ ! -d .git ]; then
       git init -b main
     fi

@@ -12,7 +12,7 @@ ratlab_ports:
   dns: 53
   nginx_https: 443
   nginx_https_alt: 8443     # Nginx reverse proxy alt-port (routes registry)
-  gitea_ssh: 2222
+  gitea_ssh: 2223
   gitea_http: 3000
   kind_giant_api: 6443
   kind_dc1_api: 6444
@@ -22,7 +22,7 @@ ratlab_ports:
   openbao_vault: 8200       # OpenBao Vault UI & API (proxied by Nginx 443)
   harbor_https: 8444        # Internal Harbor Docker HTTPS (proxied by Nginx 443/8443)
   gitlab_http: 8089         # Internal GitLab CE HTTP (proxied by Nginx 443)
-  gitlab_ssh: 2223          # GitLab CE Git-over-SSH port
+  gitlab_ssh: 2222          # GitLab CE Git-over-SSH port
   jenkins_jnlp: 50000       # Jenkins inbound agent JNLP port
 
 # ==============================================================================
@@ -86,6 +86,8 @@ dns_custom_records:
     ip: "{{ tailscale_node_ip | default(ansible_default_ipv4.address) }}"
   - name: "git.ratlab.dev"
     ip: "{{ tailscale_node_ip | default(ansible_default_ipv4.address) }}"
+  - name: "gitea.ratlab.dev"
+    ip: "{{ tailscale_node_ip | default(ansible_default_ipv4.address) }}"
   - name: "jenkins.ratlab.dev"
     ip: "{{ tailscale_node_ip | default(ansible_default_ipv4.address) }}"
   - name: "registry.ratlab.dev"
@@ -147,7 +149,7 @@ openbao_pki_excluded_domains:
 # ==============================================================================
 gitea_enable: true
 gitea_version: "1.22.6"
-gitea_domain: "git.ratlab.dev"
+gitea_domain: "gitea.ratlab.dev"
 gitea_http_port: "{{ ratlab_ports.gitea_http }}"
 gitea_ssh_port: "{{ ratlab_ports.gitea_ssh }}"
 gitea_user: "git"
@@ -176,7 +178,8 @@ jenkins_k8s_cloud_name: "giant-cluster"
 # ==============================================================================
 gitlab_enable: true
 gitlab_version: "17.11.0-ce.0"
-gitlab_domain: "gitlab.ratlab.dev"
+gitlab_domain: "git.ratlab.dev"
+gitlab_alt_domain: "gitlab.ratlab.dev"
 gitlab_http_port: "{{ ratlab_ports.gitlab_http }}"
 gitlab_ssh_port: "{{ ratlab_ports.gitlab_ssh }}"
 gitlab_data_dir: "/var/lib/gitlab"

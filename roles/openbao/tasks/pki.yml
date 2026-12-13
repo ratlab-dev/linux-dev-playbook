@@ -575,7 +575,6 @@
         signature_bits={{ openbao_pki_signature_bits | default(384) }}
         max_ttl="{{ openbao_pki_max_ttl }}"
         ttl="{{ openbao_pki_default_ttl }}"
-        exclude_cn_from_sans=false
       environment: "{{ openbao_authenticated_env }}"
       changed_when: false
 

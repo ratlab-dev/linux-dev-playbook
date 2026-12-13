@@ -132,7 +132,7 @@ openbao_pki_default_ttl: "4380h" # 6 months
 # The intermediate CA is permitted to issue for *.ratlab.dev EXCEPT vault.ratlab.dev
 openbao_pki_allowed_domains:
   - "ratlab.dev"
-  - "ratl"
+  - "k8s.ratlab.dev"
 openbao_pki_excluded_domains:
   - "vault.ratlab.dev"
 

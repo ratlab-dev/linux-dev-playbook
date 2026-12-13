@@ -57,6 +57,9 @@ spec:
     - istiod.dc2.ratlab.dev
   duration: 24h
   renewBefore: 8h
+  privateKey:
+    algorithm: ECDSA
+    size: 384
   issuerRef:
     name: ratlab-vault-issuer
     kind: Issuer

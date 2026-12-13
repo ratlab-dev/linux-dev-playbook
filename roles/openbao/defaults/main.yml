@@ -22,6 +22,9 @@ intermediate_ca_validity_days: 3650       # 10 years
 # Intermediate CA settings
 openbao_pki_mount: "pki_ratlab"
 openbao_pki_role: "ratlab-services"
+openbao_pki_key_type: "ec"
+openbao_pki_key_bits: 384
+openbao_pki_signature_bits: 384
 openbao_pki_max_ttl: "8760h"
 openbao_pki_default_ttl: "4380h"
 openbao_pki_allowed_domains:

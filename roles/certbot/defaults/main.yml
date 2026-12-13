@@ -16,6 +16,8 @@ certbot_dns_propagation_seconds: 30
 # Let's Encrypt registration & notifications
 certbot_admin_email: "admin@{{ internal_domain | default('ratlab.dev') }}"
 certbot_staging: false   # Set to true for Let's Encrypt Staging environment (testing rate limits)
+certbot_key_type: "ecdsa"
+certbot_elliptic_curve: "secp384r1"
 
 # Central certificate targets (matches paths expected by Nginx & all devbox services)
 certbot_central_cert_path: "/etc/ssl/certs/ratlab_wildcard.crt"

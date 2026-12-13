@@ -101,8 +101,7 @@ if [[ "${TYPE}" == "intermediate" ]]; then
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid:always,issuer
 basicConstraints = critical, CA:true, pathlen:0
-keyUsage = critical, digitalSignature, cRLSign, keyCertSign
-extendedKeyUsage = critical, serverAuth, clientAuth
+keyUsage = critical, keyCertSign, cRLSign
 nameConstraints = critical, permitted;DNS:ratlab.dev, permitted;DNS:.ratlab.dev
 EOF
     EXT_SECTION="-extfile ${TEMP_EXT} -extensions v3_intermediate_ca"
@@ -131,8 +130,22 @@ else
     echo -e "${YELLOW}[NOTE]${NC} You will be prompted to enter your YubiKey PIV PIN below:"
 fi
 
+# OpenSSL 4.x removed ENGINE support; prefer OpenSSL 3 for PKCS#11 engine signing.
+OPENSSL_BIN="${OPENSSL_BIN:-}"
+if [[ -z "${OPENSSL_BIN}" ]]; then
+    for candidate in \
+        "/opt/homebrew/opt/openssl@3/bin/openssl" \
+        "/usr/local/opt/openssl@3/bin/openssl" \
+        "$(command -v openssl)"; do
+        if [[ -x "${candidate}" ]]; then
+            OPENSSL_BIN="${candidate}"
+            break
+        fi
+    done
+fi
+
 # Execute OpenSSL PKCS#11 signing
-OPENSSL_CONF="${TEMP_CONF}" openssl x509 \
+OPENSSL_CONF="${TEMP_CONF}" "${OPENSSL_BIN}" x509 \
     -engine pkcs11 \
     -CA "${CA_CRT}" \
     -CAform PEM \
@@ -141,6 +154,7 @@ OPENSSL_CONF="${TEMP_CONF}" openssl x509 \
     -req -in "${INPUT_CSR}" \
     -out "${OUTPUT_CRT}" \
     -days "${DAYS}" \
+    -sha384 \
     ${EXT_SECTION}
 
 if [[ $? -eq 0 && -s "${OUTPUT_CRT}" ]]; then

@@ -175,6 +175,8 @@
     --agree-tos
     --email {{ certbot_admin_email }}
     --preferred-challenges dns-01
+    --key-type {{ certbot_key_type | default('ecdsa') }}
+    {% if (certbot_key_type | default('ecdsa')) == 'ecdsa' %}--elliptic-curve {{ certbot_elliptic_curve | default('secp384r1') }}{% endif %}
     {% if certbot_staging | bool %}--staging{% endif %}
     --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/reload-services.sh
   when: cert_issuance_needed | bool

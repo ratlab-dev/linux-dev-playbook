@@ -35,17 +35,40 @@
     path: "{{ openbao_tls_dir }}/vault.key"
   register: openbao_key_stat_refreshed
 
-- name: Generate OpenBao private key if missing
+- name: Check if existing OpenBao private key matches desired key algorithm and curve
+  ansible.builtin.shell: |
+    set -euo pipefail
+    KEY_TYPE="{{ openbao_pki_key_type | default('ec') }}"
+    KEY_BITS="{{ openbao_pki_key_bits | default(384) }}"
+    KEY_TEXT="$(openssl pkey -in {{ openbao_tls_dir }}/vault.key -text -noout 2>/dev/null || true)"
+    if [ "$KEY_TYPE" = "ec" ]; then
+      echo "$KEY_TEXT" | grep -qE "Private-Key: \(${KEY_BITS} bit\)|NIST CURVE: P-${KEY_BITS}|ASN1 OID: secp${KEY_BITS}r1"
+    else
+      echo "$KEY_TEXT" | grep -q "Private-Key: (${KEY_BITS} bit)" && ! echo "$KEY_TEXT" | grep -q "ASN1 OID:"
+    fi
+  register: openbao_key_algo_check
+  args:
+    executable: /bin/bash
+  changed_when: false
+  failed_when: false
+  when:
+    - openbao_key_stat_refreshed.stat.exists
+    - not (certbot_enable | default(false) | bool)
+
+- name: Generate OpenBao private key if missing or mismatched algorithm/curve
   ansible.builtin.command: >-
-    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out {{ openbao_tls_dir }}/vault.key
-  when: not openbao_key_stat_refreshed.stat.exists
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:secp384r1 -out {{ openbao_tls_dir }}/vault.key
+  when:
+    - not (certbot_enable | default(false) | bool)
+    - (not openbao_key_stat_refreshed.stat.exists) or (openbao_key_algo_check.rc | default(0) != 0)
+  register: openbao_key_regenerated
 
 - name: Backup OpenBao private key to controller to preserve across cleanups
   ansible.builtin.fetch:
     src: "{{ openbao_tls_dir }}/vault.key"
     dest: "{{ playbook_dir }}/../files/certs/vault.key"
     flat: true
-  when: not controller_vault_key.stat.exists or not openbao_key_stat.stat.exists
+  when: not controller_vault_key.stat.exists or not openbao_key_stat.stat.exists or (openbao_key_regenerated is changed)
 
 - name: Secure OpenBao private key permissions
   ansible.builtin.file:
@@ -141,6 +164,28 @@
   changed_when: false
   when: target_signed_openbao_cert.stat.exists
 
+- name: Check if existing OpenBao certificate matches desired key algorithm and curve
+  ansible.builtin.shell: |
+    set -euo pipefail
+    KEY_TYPE="{{ openbao_pki_key_type | default('ec') }}"
+    KEY_BITS="{{ openbao_pki_key_bits | default(384) }}"
+    CERT_TEXT="$(openssl x509 -in {{ playbook_dir }}/../files/certs/openbao.crt -noout -text 2>/dev/null || true)"
+    if [ "$KEY_TYPE" = "ec" ]; then
+      echo "$CERT_TEXT" | grep -q "Public Key Algorithm: id-ecPublicKey"
+      echo "$CERT_TEXT" | grep -qE "NIST CURVE: P-${KEY_BITS}|ASN1 OID: secp${KEY_BITS}r1"
+    else
+      echo "$CERT_TEXT" | grep -q "Public Key Algorithm: rsaEncryption"
+      echo "$CERT_TEXT" | grep -q "Public-Key: (${KEY_BITS} bit)"
+    fi
+  register: openbao_cert_algo_check
+  args:
+    executable: /bin/bash
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  failed_when: false
+  when: local_signed_openbao_cert.stat.exists
+
 - name: Determine if Vault TLS certificate requires YubiKey signing
   ansible.builtin.set_fact:
     vault_tls_needs_signing: >-
@@ -149,6 +194,7 @@
         not (
           (local_signed_openbao_cert.stat.exists or target_signed_openbao_cert.stat.exists) and
           (openbao_cert_checkend.rc | default(1) == 0) and
+          (openbao_cert_algo_check.rc | default(1) == 0) and
           (
             (cert_matches_key_local.rc | default(1) == 0) or
             (cert_matches_key_target.rc | default(1) == 0) or
@@ -161,9 +207,9 @@
   ansible.builtin.debug:
     msg: >-
       {% if not vault_tls_needs_signing %}
-      Vault TLS certificate is present and valid for > 30 days (Vault service active: {{ openbao_service_active.rc | default(1) == 0 }}). Reusing existing certificate (No YubiKey required).
+      Vault TLS certificate is present, matches {{ openbao_pki_key_type | default('ec') | upper }} {{ openbao_pki_key_bits | default(384) }}, and is valid for > 30 days (Vault service active: {{ openbao_service_active.rc | default(1) == 0 }}). Reusing existing certificate (No YubiKey required).
       {% else %}
-      Vault TLS certificate is missing, expiring within 30 days, or key mismatch. Interactive YubiKey signing required.
+      Vault TLS certificate is missing, expiring within 30 days, wrong key algorithm/curve, or key mismatch. Interactive YubiKey signing required.
       {% endif %}
 
 - name: Deploy OpenSSL CSR configuration
@@ -181,8 +227,6 @@
     -key {{ openbao_tls_dir }}/vault.key
     -out {{ openbao_tls_dir }}/vault.csr
     -config {{ openbao_tls_dir }}/csr.conf
-  args:
-    creates: "{{ openbao_tls_dir }}/vault.csr"
   when: vault_tls_needs_signing | bool
 
 - name: Fetch OpenBao CSR to controller for YubiKey Root CA signing

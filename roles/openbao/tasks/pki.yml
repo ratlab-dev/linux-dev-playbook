@@ -25,6 +25,7 @@
       ansible.builtin.command: "{{ openbao_install_dir }}/bao operator init -key-shares=1 -key-threshold=1 -format=json"
       environment: "{{ openbao_env }}"
       register: openbao_init_output
+      no_log: true
 
     - name: Save initialization keys locally on machine
       ansible.builtin.copy:
@@ -33,6 +34,7 @@
         owner: root
         group: root
         mode: '0600'
+      no_log: true
 
     - name: Fetch initialization credentials to controller
       ansible.builtin.fetch:
@@ -76,6 +78,7 @@
       ansible.builtin.slurp:
         src: "/root/.openbao_init.json"
       register: slurped_init
+      no_log: true
       when: target_openbao_init_stat.stat.exists or (controller_openbao_init_stat.stat.exists | default(false))
 
     - name: Parse stored init credentials
@@ -130,6 +133,7 @@
 - name: Unseal OpenBao if sealed
   ansible.builtin.command: "{{ openbao_install_dir }}/bao operator unseal {{ openbao_init_data.unseal_keys_b64[0] }}"
   environment: "{{ openbao_env }}"
+  no_log: true
   when:
     - openbao_is_sealed
     - openbao_init_data is defined
@@ -138,6 +142,7 @@
 - name: Set OpenBao root token environment fact
   ansible.builtin.set_fact:
     openbao_authenticated_env: "{{ openbao_env | combine({'VAULT_TOKEN': openbao_init_data.root_token, 'BAO_TOKEN': openbao_init_data.root_token}) }}"
+  no_log: true
   when: openbao_init_data is defined
 
 - name: Persist OpenBao / Vault initialization credentials to controller (files/openbao_init.json and files/vault_credentials.json)
@@ -157,6 +162,7 @@
         owner: root
         group: root
         mode: '0600'
+      no_log: true
 
     - name: Save raw initialization credentials to files/openbao_init.json on controller
       ansible.builtin.copy:
@@ -165,6 +171,7 @@
         mode: '0600'
       delegate_to: localhost
       become: false
+      no_log: true
 
     - name: Save rich vault credentials to files/vault_credentials.json on controller
       ansible.builtin.copy:
@@ -181,6 +188,7 @@
           login_cli_command: "export VAULT_ADDR='https://{{ openbao_domain }}' && vault login {{ openbao_init_data.root_token }}"
       delegate_to: localhost
       become: false
+      no_log: true
   when: openbao_init_data is defined and openbao_init_data.root_token is defined
 
 - name: Configure Intermediate PKI engine (when authenticated)
@@ -198,6 +206,14 @@
 
     - name: Tune PKI secrets engine max lease TTL
       ansible.builtin.command: "{{ openbao_install_dir }}/bao secrets tune -max-lease-ttl={{ openbao_pki_max_ttl }} {{ openbao_pki_mount }}"
+      environment: "{{ openbao_authenticated_env }}"
+      changed_when: false
+
+    - name: Configure PKI AIA URLs (issuing certificates and CRL distribution points)
+      ansible.builtin.command: >-
+        {{ openbao_install_dir }}/bao write {{ openbao_pki_mount }}/config/urls
+        issuing_certificates="https://{{ openbao_domain }}/v1/{{ openbao_pki_mount }}/ca"
+        crl_distribution_points="https://{{ openbao_domain }}/v1/{{ openbao_pki_mount }}/crl"
       environment: "{{ openbao_authenticated_env }}"
       changed_when: false
 
@@ -221,6 +237,31 @@
       register: ca_read_check
       changed_when: false
       failed_when: false
+
+    - name: Check if active Intermediate CA matches desired key algorithm and curve
+      ansible.builtin.shell: |
+        set -euo pipefail
+        KEY_TYPE="{{ openbao_pki_key_type | default('ec') }}"
+        KEY_BITS="{{ openbao_pki_key_bits | default(384) }}"
+        CERT_TEXT="$(curl -fsSL http://127.0.0.1:{{ openbao_port }}/v1/{{ openbao_pki_mount }}/ca/pem | openssl x509 -noout -text 2>/dev/null || true)"
+        if [ -z "$CERT_TEXT" ]; then exit 1; fi
+        if [ "$KEY_TYPE" = "ec" ]; then
+          echo "$CERT_TEXT" | grep -q "Public Key Algorithm: id-ecPublicKey"
+          echo "$CERT_TEXT" | grep -qE "NIST CURVE: P-${KEY_BITS}|ASN1 OID: secp${KEY_BITS}r1"
+        else
+          echo "$CERT_TEXT" | grep -q "Public Key Algorithm: rsaEncryption"
+          echo "$CERT_TEXT" | grep -q "Public-Key: (${KEY_BITS} bit)"
+        fi
+      register: ca_algo_check
+      args:
+        executable: /bin/bash
+      changed_when: false
+      failed_when: false
+      when: ca_read_check.rc == 0
+
+    - name: Set fact whether active Intermediate CA matches desired key algorithm
+      ansible.builtin.set_fact:
+        intermediate_ca_active_and_matching: "{{ (ca_read_check.rc == 0) and (ca_algo_check.rc | default(1) == 0) }}"
 
     - name: Handle already-configured Intermediate CA in OpenBao
       block:
@@ -264,10 +305,10 @@
 
         - name: Display Intermediate CA active status banner
           ansible.builtin.debug:
-            msg: "Intermediate CA is already configured and active in OpenBao PKI engine (No YubiKey required)."
-      when: ca_read_check.rc == 0
+            msg: "Intermediate CA is already configured and active in OpenBao PKI engine with {{ openbao_pki_key_type | default('ec') | upper }} {{ openbao_pki_key_bits | default(384) }} (No YubiKey required)."
+      when: intermediate_ca_active_and_matching | bool
 
-    - name: Configure Intermediate CA certificate when missing in OpenBao
+    - name: Configure Intermediate CA certificate when missing or key algorithm/curve mismatch
       block:
         - name: Check if intermediate certificate files exist on controller
           ansible.builtin.stat:
@@ -327,6 +368,28 @@
               failed_when: false
               when: local_intermediate_csr_exists | bool
 
+            - name: Check if existing intermediate certificate on controller matches desired key algorithm and curve
+              ansible.builtin.shell: |
+                set -euo pipefail
+                KEY_TYPE="{{ openbao_pki_key_type | default('ec') }}"
+                KEY_BITS="{{ openbao_pki_key_bits | default(384) }}"
+                CERT_TEXT="$(openssl x509 -in {{ playbook_dir }}/../files/certs/intermediate.crt -noout -text 2>/dev/null || true)"
+                if [ -z "$CERT_TEXT" ]; then exit 1; fi
+                if [ "$KEY_TYPE" = "ec" ]; then
+                  echo "$CERT_TEXT" | grep -q "Public Key Algorithm: id-ecPublicKey"
+                  echo "$CERT_TEXT" | grep -qE "NIST CURVE: P-${KEY_BITS}|ASN1 OID: secp${KEY_BITS}r1"
+                else
+                  echo "$CERT_TEXT" | grep -q "Public Key Algorithm: rsaEncryption"
+                  echo "$CERT_TEXT" | grep -q "Public-Key: (${KEY_BITS} bit)"
+                fi
+              register: intermediate_cert_algo_check
+              args:
+                executable: /bin/bash
+              delegate_to: localhost
+              become: false
+              changed_when: false
+              failed_when: false
+
             - name: Try importing existing signed Intermediate CA certificate into OpenBao
               block:
                 - name: Copy intermediate certificate to target
@@ -350,20 +413,52 @@
                     mode: '0644'
 
                 - name: Submit existing signed certificate bundle to OpenBao PKI
-                  ansible.builtin.command: "{{ openbao_install_dir }}/bao write {{ openbao_pki_mount }}/intermediate/set-signed certificate=@{{ openbao_tls_dir }}/intermediate_bundle.crt"
+                  ansible.builtin.command: "{{ openbao_install_dir }}/bao write -format=json {{ openbao_pki_mount }}/intermediate/set-signed certificate=@{{ openbao_tls_dir }}/intermediate_bundle.crt"
                   environment: "{{ openbao_authenticated_env }}"
                   register: import_existing_intermediate_result
                   changed_when: true
                   failed_when: false
+
+                - name: Set newly imported Intermediate CA as default issuer in OpenBao
+                  ansible.builtin.shell: |
+                    set -euo pipefail
+                    TARGET_PUB=$(openssl x509 -in {{ openbao_tls_dir }}/intermediate.crt -pubkey -noout | openssl sha256)
+                    for ISSUER_ID in $({{ openbao_install_dir }}/bao list -format=json {{ openbao_pki_mount }}/issuers | jq -r '.[]'); do
+                      ISSUER_PUB=$({{ openbao_install_dir }}/bao read -format=json {{ openbao_pki_mount }}/issuer/${ISSUER_ID} | jq -r '.data.certificate' | openssl x509 -pubkey -noout 2>/dev/null | openssl sha256 || true)
+                      if [ "$ISSUER_PUB" = "$TARGET_PUB" ]; then
+                        {{ openbao_install_dir }}/bao write {{ openbao_pki_mount }}/config/issuers default="${ISSUER_ID}"
+                        exit 0
+                      fi
+                    done
+                    exit 1
+                  environment: "{{ openbao_authenticated_env }}"
+                  args:
+                    executable: /bin/bash
+                  when: import_existing_intermediate_result.rc == 0
+                  changed_when: true
               when:
                 - intermediate_cert_checkend.rc == 0
+                - intermediate_cert_algo_check.rc | default(1) == 0
                 - not (local_intermediate_csr_exists | bool) or (intermediate_pubkey_match.rc is defined and intermediate_pubkey_match.rc == 0)
           when: local_intermediate_crt_exists | bool
 
-        - name: Verify whether Intermediate CA is now active in OpenBao
-          ansible.builtin.command: "{{ openbao_install_dir }}/bao read -format=json {{ openbao_pki_mount }}/cert/ca"
-          environment: "{{ openbao_authenticated_env }}"
+        - name: Verify whether Intermediate CA is now active in OpenBao and matches desired key algorithm
+          ansible.builtin.shell: |
+            set -euo pipefail
+            KEY_TYPE="{{ openbao_pki_key_type | default('ec') }}"
+            KEY_BITS="{{ openbao_pki_key_bits | default(384) }}"
+            CERT_TEXT="$(curl -fsSL http://127.0.0.1:{{ openbao_port }}/v1/{{ openbao_pki_mount }}/ca/pem | openssl x509 -noout -text 2>/dev/null || true)"
+            if [ -z "$CERT_TEXT" ]; then exit 1; fi
+            if [ "$KEY_TYPE" = "ec" ]; then
+              echo "$CERT_TEXT" | grep -q "Public Key Algorithm: id-ecPublicKey"
+              echo "$CERT_TEXT" | grep -qE "NIST CURVE: P-${KEY_BITS}|ASN1 OID: secp${KEY_BITS}r1"
+            else
+              echo "$CERT_TEXT" | grep -q "Public Key Algorithm: rsaEncryption"
+              echo "$CERT_TEXT" | grep -q "Public-Key: (${KEY_BITS} bit)"
+            fi
           register: ca_read_check_after_existing
+          args:
+            executable: /bin/bash
           changed_when: false
           failed_when: false
 
@@ -373,8 +468,8 @@
               ansible.builtin.command: >-
                 {{ openbao_install_dir }}/bao write -format=json {{ openbao_pki_mount }}/intermediate/generate/internal
                 common_name="Ratlab Dev Intermediate CA"
-                key_type="rsa"
-                key_bits=2048
+                key_type="{{ openbao_pki_key_type | default('ec') }}"
+                key_bits={{ openbao_pki_key_bits | default(384) }}
               environment: "{{ openbao_authenticated_env }}"
               register: intermediate_csr_output
 
@@ -439,11 +534,29 @@
             - name: Submit newly signed certificate bundle to OpenBao intermediate PKI
               ansible.builtin.command: "{{ openbao_install_dir }}/bao write {{ openbao_pki_mount }}/intermediate/set-signed certificate=@{{ openbao_tls_dir }}/intermediate_bundle.crt"
               environment: "{{ openbao_authenticated_env }}"
+              args:
+                executable: /bin/bash
+              changed_when: true
+
+            - name: Set newly signed Intermediate CA as default issuer in OpenBao
+              ansible.builtin.shell: |
+                set -euo pipefail
+                TARGET_PUB=$(openssl x509 -in {{ openbao_tls_dir }}/intermediate.crt -pubkey -noout | openssl sha256)
+                for ISSUER_ID in $({{ openbao_install_dir }}/bao list -format=json {{ openbao_pki_mount }}/issuers | jq -r '.[]'); do
+                  ISSUER_PUB=$({{ openbao_install_dir }}/bao read -format=json {{ openbao_pki_mount }}/issuer/${ISSUER_ID} | jq -r '.data.certificate' | openssl x509 -pubkey -noout 2>/dev/null | openssl sha256 || true)
+                  if [ "$ISSUER_PUB" = "$TARGET_PUB" ]; then
+                    {{ openbao_install_dir }}/bao write {{ openbao_pki_mount }}/config/issuers default="${ISSUER_ID}"
+                    exit 0
+                  fi
+                done
+                exit 1
+              environment: "{{ openbao_authenticated_env }}"
+              args:
+                executable: /bin/bash
               changed_when: true
           when:
             - ca_read_check_after_existing.rc != 0
-            - not (local_intermediate_crt_exists | bool and (intermediate_cert_checkend.rc | default(1) == 0))
-      when: ca_read_check.rc != 0
+      when: not (intermediate_ca_active_and_matching | bool)
 
     - name: Configure PKI role for Ratlab services (*.ratlab.dev)
       ansible.builtin.command: >-
@@ -451,6 +564,9 @@
         allowed_domains="{{ openbao_pki_allowed_domains | join(',') }}"
         allow_subdomains=true
         allow_bare_domains=false
+        key_type="{{ openbao_pki_key_type | default('ec') }}"
+        key_bits={{ openbao_pki_key_bits | default(384) }}
+        signature_bits={{ openbao_pki_signature_bits | default(384) }}
         max_ttl="{{ openbao_pki_max_ttl }}"
         ttl="{{ openbao_pki_default_ttl }}"
         exclude_cn_from_sans=false
@@ -467,6 +583,9 @@
         allowed_uri_sans="spiffe://*"
         allow_ip_sans=true
         require_cn=false
+        key_type="{{ openbao_pki_key_type | default('ec') }}"
+        key_bits={{ openbao_pki_key_bits | default(384) }}
+        signature_bits={{ openbao_pki_signature_bits | default(384) }}
         max_ttl="{{ openbao_pki_max_ttl }}"
         ttl="24h"
       environment: "{{ openbao_authenticated_env }}"
@@ -597,18 +716,15 @@
     - openbao_init_data is defined
     - not (certbot_enable | default(false) | bool)
 
-- name: Display OpenBao / Vault login credentials banner
+- name: Display OpenBao / Vault status banner (credentials redacted)
   ansible.builtin.debug:
     msg:
       - "================================================================================"
-      - "                      OPENBAO / VAULT CREDENTIALS                               "
+      - "                      OPENBAO / VAULT READY                                     "
       - "================================================================================"
       - "Web UI URL:   https://{{ openbao_domain }}"
-      - "Root Token:   {{ openbao_init_data.root_token }}"
-      - "Unseal Key:   {{ openbao_init_data.unseal_keys_b64[0] if (openbao_init_data.unseal_keys_b64 is defined and (openbao_init_data.unseal_keys_b64 | length > 0)) else 'N/A' }}"
       - "Credentials saved to local controller (out of git):"
       - "  - files/openbao_init.json"
       - "  - files/vault_credentials.json"
-      - "CLI Login:    export VAULT_ADDR='https://{{ openbao_domain }}' && vault login {{ openbao_init_data.root_token }}"
       - "================================================================================"
   when: openbao_init_data is defined and openbao_init_data.root_token is defined

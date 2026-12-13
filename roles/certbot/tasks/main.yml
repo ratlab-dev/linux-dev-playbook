@@ -1,7 +1,12 @@
 ---
 # Tasks for role: certbot (Let's Encrypt Wildcard via Cloudflare DNS-01 & Vault Backup)
 
-- name: Validate that Cloudflare API Token is provided
+- name: Check if Cloudflare API credentials file already exists on target
+  ansible.builtin.stat:
+    path: "{{ certbot_cloudflare_credentials_file }}"
+  register: certbot_cf_creds_stat
+
+- name: Validate that Cloudflare API Token is provided when credentials file is missing
   ansible.builtin.assert:
     that:
       - certbot_cloudflare_api_token is defined
@@ -9,6 +14,7 @@
     fail_msg: >-
       Cloudflare API Token is required for Let's Encrypt DNS-01 verification!
       Please provide it via -e cloudflare_api_token=<token> or set the CLOUDFLARE_API_TOKEN environment variable.
+  when: not certbot_cf_creds_stat.stat.exists
 
 - name: Install Certbot and Cloudflare DNS plugin (Debian family)
   ansible.builtin.apt:
@@ -66,6 +72,9 @@
     owner: root
     group: root
     mode: '0600'
+  when:
+    - certbot_cloudflare_api_token is defined
+    - (certbot_cloudflare_api_token | trim | length) > 0
   no_log: true
 
 - name: Deploy renewal deploy-hook script (/etc/letsencrypt/renewal-hooks/deploy/reload-services.sh)
@@ -88,6 +97,26 @@
   ansible.builtin.command: >-
     openssl x509 -checkend 2592000 -noout -in {{ certbot_central_cert_path }}
   register: certbot_disk_cert_checkend
+  when: certbot_disk_cert.stat.exists
+  failed_when: false
+  changed_when: false
+
+- name: Check if existing certificate on disk matches desired key algorithm and curve
+  ansible.builtin.shell: |
+    set -euo pipefail
+    KEY_TYPE="{{ certbot_key_type | default('ecdsa') }}"
+    CURVE="{{ certbot_elliptic_curve | default('secp384r1') }}"
+    CERT_TEXT="$(openssl x509 -in {{ certbot_central_cert_path }} -noout -text 2>/dev/null || true)"
+    if [ -z "$CERT_TEXT" ]; then exit 1; fi
+    if [ "$KEY_TYPE" = "ecdsa" ]; then
+      echo "$CERT_TEXT" | grep -q "Public Key Algorithm: id-ecPublicKey"
+      echo "$CERT_TEXT" | grep -qE "ASN1 OID: ${CURVE}|NIST CURVE: P-$(echo "$CURVE" | tr -cd '0-9')"
+    else
+      echo "$CERT_TEXT" | grep -q "Public Key Algorithm: rsaEncryption"
+    fi
+  register: certbot_disk_cert_algo_check
+  args:
+    executable: /bin/bash
   when: certbot_disk_cert.stat.exists
   failed_when: false
   changed_when: false
@@ -144,6 +173,25 @@
       register: restored_vault_cert_checkend
       failed_when: false
       changed_when: false
+
+    - name: Check if restored certificate from Vault matches desired key algorithm and curve
+      ansible.builtin.shell: |
+        set -euo pipefail
+        KEY_TYPE="{{ certbot_key_type | default('ecdsa') }}"
+        CURVE="{{ certbot_elliptic_curve | default('secp384r1') }}"
+        CERT_TEXT="$(openssl x509 -in {{ certbot_central_cert_path }} -noout -text 2>/dev/null || true)"
+        if [ -z "$CERT_TEXT" ]; then exit 1; fi
+        if [ "$KEY_TYPE" = "ecdsa" ]; then
+          echo "$CERT_TEXT" | grep -q "Public Key Algorithm: id-ecPublicKey"
+          echo "$CERT_TEXT" | grep -qE "ASN1 OID: ${CURVE}|NIST CURVE: P-$(echo "$CURVE" | tr -cd '0-9')"
+        else
+          echo "$CERT_TEXT" | grep -q "Public Key Algorithm: rsaEncryption"
+        fi
+      register: restored_vault_cert_algo_check
+      args:
+        executable: /bin/bash
+      failed_when: false
+      changed_when: false
   when:
     - vault_cert_raw is defined
     - vault_cert_raw.rc is defined
@@ -156,17 +204,18 @@
     cert_issuance_needed: >-
       {{
         not (
-          (certbot_disk_cert.stat.exists and (certbot_disk_cert_checkend.rc | default(1) == 0)) or
-          (restored_vault_cert_checkend is defined and restored_vault_cert_checkend.rc == 0)
+          (certbot_disk_cert.stat.exists and (certbot_disk_cert_checkend.rc | default(1) == 0) and (certbot_disk_cert_algo_check.rc | default(1) == 0)) or
+          ((restored_vault_cert_checkend.rc | default(1) == 0) and (restored_vault_cert_algo_check.rc | default(1) == 0))
         )
       }}
 
 # ==============================================================================
-# Step 3: Issue via Certbot if neither disk nor Vault had a valid certificate
+# Step 3: Issue via Certbot if missing, expiring, or key algorithm/curve mismatch
 # ==============================================================================
 - name: Issue wildcard certificate via Let's Encrypt and Cloudflare DNS
   ansible.builtin.command: >-
     certbot certonly
+    --cert-name {{ certbot_domain }}
     --dns-cloudflare
     --dns-cloudflare-credentials {{ certbot_cloudflare_credentials_file }}
     --dns-cloudflare-propagation-seconds {{ certbot_dns_propagation_seconds }}
@@ -177,6 +226,7 @@
     --preferred-challenges dns-01
     --key-type {{ certbot_key_type | default('ecdsa') }}
     {% if (certbot_key_type | default('ecdsa')) == 'ecdsa' %}--elliptic-curve {{ certbot_elliptic_curve | default('secp384r1') }}{% endif %}
+    {% if certbot_disk_cert.stat.exists and (certbot_disk_cert_algo_check.rc | default(1) != 0) %}--force-renewal{% endif %}
     {% if certbot_staging | bool %}--staging{% endif %}
     --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/reload-services.sh
   when: cert_issuance_needed | bool

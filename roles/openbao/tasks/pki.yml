@@ -238,13 +238,15 @@
       changed_when: false
       failed_when: false
 
-    - name: Check if active Intermediate CA matches desired key algorithm and curve
+    - name: Check if active Intermediate CA matches desired key algorithm, curve, and CN
       ansible.builtin.shell: |
         set -euo pipefail
         KEY_TYPE="{{ openbao_pki_key_type | default('ec') }}"
         KEY_BITS="{{ openbao_pki_key_bits | default(384) }}"
+        EXPECTED_CN="{{ openbao_pki_intermediate_cn | default('ratlab.dev E1') }}"
         CERT_TEXT="$(curl -fsSL http://127.0.0.1:{{ openbao_port }}/v1/{{ openbao_pki_mount }}/ca/pem | openssl x509 -noout -text 2>/dev/null || true)"
         if [ -z "$CERT_TEXT" ]; then exit 1; fi
+        echo "$CERT_TEXT" | grep -qE "Subject:.*CN\s*=\s*${EXPECTED_CN}(,|$)"
         if [ "$KEY_TYPE" = "ec" ]; then
           echo "$CERT_TEXT" | grep -q "Public Key Algorithm: id-ecPublicKey"
           echo "$CERT_TEXT" | grep -qE "NIST CURVE: P-${KEY_BITS}|ASN1 OID: secp${KEY_BITS}r1"
@@ -368,13 +370,15 @@
               failed_when: false
               when: local_intermediate_csr_exists | bool
 
-            - name: Check if existing intermediate certificate on controller matches desired key algorithm and curve
+            - name: Check if existing intermediate certificate on controller matches desired key algorithm, curve, and CN
               ansible.builtin.shell: |
                 set -euo pipefail
                 KEY_TYPE="{{ openbao_pki_key_type | default('ec') }}"
                 KEY_BITS="{{ openbao_pki_key_bits | default(384) }}"
+                EXPECTED_CN="{{ openbao_pki_intermediate_cn | default('ratlab.dev E1') }}"
                 CERT_TEXT="$(openssl x509 -in {{ playbook_dir }}/../files/certs/intermediate.crt -noout -text 2>/dev/null || true)"
                 if [ -z "$CERT_TEXT" ]; then exit 1; fi
+                echo "$CERT_TEXT" | grep -qE "Subject:.*CN\s*=\s*${EXPECTED_CN}(,|$)"
                 if [ "$KEY_TYPE" = "ec" ]; then
                   echo "$CERT_TEXT" | grep -q "Public Key Algorithm: id-ecPublicKey"
                   echo "$CERT_TEXT" | grep -qE "NIST CURVE: P-${KEY_BITS}|ASN1 OID: secp${KEY_BITS}r1"
@@ -442,13 +446,15 @@
                 - not (local_intermediate_csr_exists | bool) or (intermediate_pubkey_match.rc is defined and intermediate_pubkey_match.rc == 0)
           when: local_intermediate_crt_exists | bool
 
-        - name: Verify whether Intermediate CA is now active in OpenBao and matches desired key algorithm
+        - name: Verify whether Intermediate CA is now active in OpenBao and matches desired key algorithm and CN
           ansible.builtin.shell: |
             set -euo pipefail
             KEY_TYPE="{{ openbao_pki_key_type | default('ec') }}"
             KEY_BITS="{{ openbao_pki_key_bits | default(384) }}"
+            EXPECTED_CN="{{ openbao_pki_intermediate_cn | default('ratlab.dev E1') }}"
             CERT_TEXT="$(curl -fsSL http://127.0.0.1:{{ openbao_port }}/v1/{{ openbao_pki_mount }}/ca/pem | openssl x509 -noout -text 2>/dev/null || true)"
             if [ -z "$CERT_TEXT" ]; then exit 1; fi
+            echo "$CERT_TEXT" | grep -qE "Subject:.*CN\s*=\s*${EXPECTED_CN}(,|$)"
             if [ "$KEY_TYPE" = "ec" ]; then
               echo "$CERT_TEXT" | grep -q "Public Key Algorithm: id-ecPublicKey"
               echo "$CERT_TEXT" | grep -qE "NIST CURVE: P-${KEY_BITS}|ASN1 OID: secp${KEY_BITS}r1"
@@ -467,7 +473,7 @@
             - name: Generate internal intermediate CSR in OpenBao
               ansible.builtin.command: >-
                 {{ openbao_install_dir }}/bao write -format=json {{ openbao_pki_mount }}/intermediate/generate/internal
-                common_name="Ratlab Dev Intermediate CA"
+                common_name="{{ openbao_pki_intermediate_cn | default('ratlab.dev E1') }}"
                 key_type="{{ openbao_pki_key_type | default('ec') }}"
                 key_bits={{ openbao_pki_key_bits | default(384) }}
               environment: "{{ openbao_authenticated_env }}"
